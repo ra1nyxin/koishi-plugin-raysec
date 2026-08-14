@@ -19,6 +19,14 @@
 - 配置分组使用 `// ===== emoji 文本 =====` 注释，并在 Schema 分组上使用对应的 `.description()`。
 - API Key 等敏感配置使用 `role('secret')`，不得从聊天参数接收或写入日志。
 
+## 构建与测试
+
+- 本地构建优先使用 Koishi 根目录现有的 Yakumo 构建脚本，不在插件 `package.json` 中重复添加 `build` 或 `prepack` 脚本。
+- 使用 npm 时在 Koishi 根目录执行 `npm run build raysec`。
+- 使用 Yarn 时在 Koishi 根目录执行 `yarn build raysec`。
+- GitHub Actions 独立检出插件仓库时没有外层 Koishi 工作区，可以在发布工作流中通过项目开发依赖直接运行 TypeScript 和 esbuild。
+- 修改源码、构建配置或发布流程后，应运行测试、构建和 `npm pack --dry-run` 检查。
+
 ## 命令维护
 
 - 根命令 `raysec` 只显示子指令总览，不接受查询目标或执行网络请求。

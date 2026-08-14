@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-raysec",
   "description": "Cross-platform Koishi security intelligence and Nmap scanning plugin.",
-  "version": "0.0.6",
+  "version": "0.0.7-beta.1+20260815",
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
   "files": [
@@ -21,7 +21,25 @@
     "koishi",
     "plugin"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ra1nyxin/koishi-plugin-raysec.git"
+  },
+  "homepage": "https://github.com/ra1nyxin/koishi-plugin-raysec#readme",
+  "bugs": {
+    "url": "https://github.com/ra1nyxin/koishi-plugin-raysec/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "peerDependencies": {
     "koishi": "^4.18.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.5",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.16.2",
+    "typescript": "^5.6.2",
+    "yml-register": "^1.2.5"
   }
 }

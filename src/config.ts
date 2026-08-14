@@ -123,7 +123,16 @@ export const Config: Schema<Config> = Schema.intersect([
     nmapDefaultPaths: Schema.array(String)
       .role('table')
       .default([
+        // 🐧 Linux、BSD、Android Termux 与通用 PATH
         'nmap',
+        '/usr/bin/nmap',
+        '/usr/local/bin/nmap',
+        '/home/linuxbrew/.linuxbrew/bin/nmap',
+        '/data/data/com.termux/files/usr/bin/nmap',
+        // 🍎 macOS
+        '/opt/homebrew/bin/nmap',
+        '/opt/local/bin/nmap',
+        // 🪟 Windows
         '%USERPROFILE%\\scoop\\shims\\nmap.exe',
         '%USERPROFILE%\\scoop\\apps\\nmap\\current\\nmap.exe',
         '%SCOOP%\\shims\\nmap.exe',
@@ -132,11 +141,8 @@ export const Config: Schema<Config> = Schema.intersect([
         '%ProgramFiles(x86)%\\Nmap\\nmap.exe',
         '%ProgramW6432%\\Nmap\\nmap.exe',
         '%ProgramData%\\chocolatey\\bin\\nmap.exe',
-        '/usr/bin/nmap',
-        '/usr/local/bin/nmap',
-        '/opt/homebrew/bin/nmap',
       ])
-      .description('📂 Nmap 候选路径；支持 Linux、macOS、Scoop、MSI 安装目录、Chocolatey 和自定义路径'),
+      .description('📂 按顺序尝试的 Nmap 候选路径；支持 Linux、BSD、Termux、macOS、Scoop、MSI 安装目录、Chocolatey 和自定义路径，清空后不再自动补充'),
     nmapTimeout: Schema.number()
       .default(1800000)
       .min(5000)

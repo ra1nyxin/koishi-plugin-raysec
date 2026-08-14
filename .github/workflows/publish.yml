@@ -1,0 +1,70 @@
+name: Publish npm package
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.repository == 'ra1nyxin/koishi-plugin-raysec'
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.detect.outputs.should_publish }}
+    steps:
+      - name: Detect publish keyword
+        id: detect
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        shell: bash
+        run: |
+          if grep -Eiq '\[publish-?npm\]' <<< "$COMMIT_MESSAGE"; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "Publish keyword detected."
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            echo "No publish keyword detected."
+          fi
+
+  publish:
+    needs: gate
+    if: needs.gate.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      - name: Set up npm with trusted publishing support
+        run: npm install --global npm@11.19.0
+
+      - name: Install dependencies
+        run: npm install --package-lock=false
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build package
+        run: |
+          npm exec -- tsc -b
+          npm exec -- esbuild src/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=lib/index.js
+
+      - name: Inspect package contents
+        run: npm pack --dry-run
+
+      - name: Publish to npmjs.org
+        run: npm publish --provenance --access public --tag latest --registry https://registry.npmjs.org

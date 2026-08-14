@@ -136,7 +136,7 @@ raysec.nmap.sshrun <address:port> <username:password> <command>
 
 ### 📂 路径与安装
 
-> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，按 `nmapDefaultPaths` 和平台候选路径顺序继续查找。Windows 默认检查 Scoop shims/current、`%SCOOP%`、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey；Linux 检查 `/usr/bin/nmap` 和 `/usr/local/bin/nmap`；macOS 额外检查 `/opt/homebrew/bin/nmap`。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过。
+> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，仅按可编辑的 `nmapDefaultPaths` 顺序继续查找。默认列表覆盖 Linux、Linuxbrew、Android Termux、Homebrew、MacPorts、Scoop shims/current、`%SCOOP%`、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey 常用路径。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过；清空 `nmapDefaultPaths` 后不会自动补充任何平台路径。
 
 > Windows 可通过 Scoop 的 `scoop install nmap` 或 WinGet 的 `winget install --id Insecure.Nmap -e` 安装，并确保 Npcap 可用；macOS 可使用 `brew install nmap`。插件不再按操作系统拒绝执行，而是依次运行候选程序的 `nmap --version` 确认可用性。
 

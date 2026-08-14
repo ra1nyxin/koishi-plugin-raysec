@@ -7,7 +7,7 @@ import { renderHelp } from '../src/commands/help'
 import { renderNmapOverview, renderNmapResult } from '../src/commands/nmap'
 import type { Config } from '../src/config'
 import { codeBlock, formatJson, formatText, withQuote } from '../src/message'
-import { buildNmapArgs, buildNmapSshRunArgs, expandNmapPath, getNmapCandidates, getPlatformNmapPaths, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, replaceSensitiveNmapArgs, truncateNmapOutput } from '../src/nmap'
+import { buildNmapArgs, buildNmapSshRunArgs, expandNmapPath, getNmapCandidates, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, replaceSensitiveNmapArgs, truncateNmapOutput } from '../src/nmap'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
 import { classify } from '../src/services'
 
@@ -141,7 +141,7 @@ test('Nmap tries the custom path before default candidates', () => {
   assert.deepEqual(getNmapCandidates({
     nmapPath: 'C:\\custom\\nmap.exe',
     nmapDefaultPaths: ['nmap', 'C:\\fallback\\nmap.exe'],
-  }, 'win32', {}).slice(0, 3), ['C:\\custom\\nmap.exe', 'nmap', 'C:\\fallback\\nmap.exe'])
+  }, {}), ['C:\\custom\\nmap.exe', 'nmap', 'C:\\fallback\\nmap.exe'])
 })
 
 test('Nmap ssh-run parses credentials and builds script arguments', () => {
@@ -160,41 +160,27 @@ test('Nmap ssh-run parses credentials and builds script arguments', () => {
   assert.throws(() => parseSshRunCredentials('user password'), /账户:密码/)
 })
 
-test('Windows Nmap candidates include Scoop and common installer paths', () => {
+test('Nmap candidates expand configured paths and skip unresolved variables', () => {
   const env = {
     USERPROFILE: 'C:\\Users\\ray',
     ProgramFiles: 'C:\\Program Files',
-    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
-    ProgramW6432: 'C:\\Program Files',
-    ProgramData: 'C:\\ProgramData',
   }
-  const defaults = getPlatformNmapPaths('win32', env)
-  assert.ok(defaults.includes('C:\\Users\\ray\\scoop\\shims\\nmap.exe'))
-  assert.ok(defaults.includes('C:\\Program Files\\Nmap\\nmap.exe'))
-  assert.ok(defaults.includes('C:\\Program Files (x86)\\Nmap\\nmap.exe'))
   assert.equal(expandNmapPath('%ProgramFiles%\\Nmap\\nmap.exe', env), 'C:\\Program Files\\Nmap\\nmap.exe')
   assert.equal(expandNmapPath('%UNKNOWN%\\nmap.exe', env), undefined)
   const candidates = getNmapCandidates({
     nmapPath: 'D:\\Tools\\nmap.exe',
-    nmapDefaultPaths: ['nmap', '%ProgramFiles%\\Nmap\\nmap.exe'],
-  }, 'win32', env)
-  assert.deepEqual(candidates.slice(0, 3), ['D:\\Tools\\nmap.exe', 'nmap', 'C:\\Program Files\\Nmap\\nmap.exe'])
-})
-
-test('macOS Nmap candidates include Homebrew paths', () => {
-  const candidates = getNmapCandidates({ nmapPath: '', nmapDefaultPaths: [] }, 'darwin', {})
-  assert.deepEqual(candidates.slice(0, 3), ['nmap', '/opt/homebrew/bin/nmap', '/usr/local/bin/nmap'])
+    nmapDefaultPaths: ['nmap', '%ProgramFiles%\\Nmap\\nmap.exe', '%UNKNOWN%\\nmap.exe', 'nmap'],
+  }, env)
+  assert.deepEqual(candidates, ['D:\\Tools\\nmap.exe', 'nmap', 'C:\\Program Files\\Nmap\\nmap.exe'])
 })
 
 test('Nmap requires explicit risk acceptance before path lookup', async () => {
   await assert.rejects(new NmapRunner(config).run('basic', 'example.com'), /尚未确认风险责任/)
 })
 
-test('Nmap candidates remain available without a host platform restriction', () => {
-  assert.deepEqual(
-    getNmapCandidates({ nmapPath: '', nmapDefaultPaths: [] }, 'freebsd', {}),
-    ['nmap', '/usr/bin/nmap', '/usr/local/bin/nmap'],
-  )
+test('Nmap does not add implicit candidates when default paths are empty', () => {
+  assert.deepEqual(getNmapCandidates({ nmapPath: '', nmapDefaultPaths: [] }, {}), [])
+  assert.deepEqual(getNmapCandidates({ nmapPath: '/custom/nmap', nmapDefaultPaths: [] }, {}), ['/custom/nmap'])
 })
 
 test('Nmap credential redaction replaces only the sensitive script argument', () => {

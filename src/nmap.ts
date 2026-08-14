@@ -55,42 +55,16 @@ export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.e
   return unresolved || !value ? undefined : value
 }
 
-export function getPlatformNmapPaths(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env) {
-  if (platform === 'darwin') return ['nmap', '/opt/homebrew/bin/nmap', '/usr/local/bin/nmap', '/usr/bin/nmap']
-  if (platform !== 'win32') return ['nmap', '/usr/bin/nmap', '/usr/local/bin/nmap']
-  const userProfile = getEnvValue(env, 'USERPROFILE')
-  const scoopRoot = getEnvValue(env, 'SCOOP') || (userProfile && win32.join(userProfile, 'scoop'))
-  const paths = [
-    'nmap',
-    userProfile && win32.join(userProfile, 'scoop', 'shims', 'nmap.exe'),
-    userProfile && win32.join(userProfile, 'scoop', 'apps', 'nmap', 'current', 'nmap.exe'),
-    scoopRoot && win32.join(scoopRoot, 'shims', 'nmap.exe'),
-    scoopRoot && win32.join(scoopRoot, 'apps', 'nmap', 'current', 'nmap.exe'),
-    getEnvValue(env, 'ProgramFiles') && win32.join(getEnvValue(env, 'ProgramFiles')!, 'Nmap', 'nmap.exe'),
-    getEnvValue(env, 'ProgramFiles(x86)') && win32.join(getEnvValue(env, 'ProgramFiles(x86)')!, 'Nmap', 'nmap.exe'),
-    getEnvValue(env, 'ProgramW6432') && win32.join(getEnvValue(env, 'ProgramW6432')!, 'Nmap', 'nmap.exe'),
-    getEnvValue(env, 'ProgramData') && win32.join(getEnvValue(env, 'ProgramData')!, 'chocolatey', 'bin', 'nmap.exe'),
-  ].filter((path): path is string => Boolean(path))
-  const seen = new Set<string>()
-  return paths.filter((path) => {
-    const key = path.toLowerCase()
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
 export function getNmapCandidates(
   config: Pick<Config, 'nmapPath' | 'nmapDefaultPaths'>,
-  platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const candidates = [config.nmapPath, ...config.nmapDefaultPaths, ...getPlatformNmapPaths(platform, env)]
+  const candidates = [config.nmapPath, ...config.nmapDefaultPaths]
   const seen = new Set<string>()
   return candidates.flatMap((candidate) => {
     const value = expandNmapPath(candidate, env)
     if (!value) return []
-    const key = platform === 'win32' ? value.toLowerCase() : value
+    const key = process.platform === 'win32' ? value.toLowerCase() : value
     if (seen.has(key)) return []
     seen.add(key)
     return [value]

@@ -1,31 +1,112 @@
-# koishi-plugin-raysec
+# 🛡️ koishi-plugin-raysec
 
 [![npm](https://img.shields.io/npm/v/koishi-plugin-raysec?style=flat-square)](https://www.npmjs.com/package/koishi-plugin-raysec)
 
-raysec 是一个支持 Linux 和 Windows 的 Koishi 安全情报和 Nmap 扫描插件。Nmap 指令由当前部署机器上的可配置执行器运行，后续可替换为远程扫描执行器。
+raysec 是一个跨平台的 Koishi 安全情报和 Nmap 扫描插件。Nmap 指令由当前部署机器上的可配置执行器运行，支持 Windows、macOS 和 Linux，后续可替换为远程扫描执行器。
 
-## 当前指令
+## 📦 安装
+
+直接安装 npm 上发布的版本，可选择 npm 或 Yarn：
+
+```bash
+# 进入 Koishi 项目根目录
+cd ~/koishi/koishi-app
+
+# 使用 npm 或 Yarn，二选一
+npm install koishi-plugin-raysec
+yarn add koishi-plugin-raysec
+```
+
+也可以在 Koishi 插件市场搜索 `raysec`，直接安装并启用插件。
+
+本地开发时，进入 Koishi 项目根目录，将源码克隆到 `external/raysec`，然后安装依赖并启动开发模式：
+
+```bash
+# 进入 Koishi 项目根目录
+cd ~/koishi/koishi-app
+
+# 克隆插件源码并启动开发模式
+git clone https://github.com/ra1nyxin/koishi-plugin-raysec.git external/raysec
+npm install
+npm run dev
+```
+
+## 🧭 当前指令
 
 ```text
 raysec
-raysec.ip <address>
-raysec.domain <domain>
-raysec.url <url> [--analyze]
-raysec.hash <hash>
-raysec.cve <CVE-ID>
-raysec.osv <ecosystem> <package> [version]
+raysec.ip <address> [--json]
+raysec.domain <domain> [--json]
+raysec.url <url> [--analyze] [--json]
+raysec.hash <hash> [--json]
+raysec.cve <CVE-ID> [--json]
+raysec.osv <ecosystem> <package> [version] [--json]
 raysec.help
 ```
 
+> `--json` 可缩写为 `-j`，用于返回结构化 JSON；`raysec.url` 的 `--analyze` 用于向上游提交 URL 分析任务，需先在插件配置中开启 `enableUrlAnalyze`。
+
 插件通过子指令请求对应数据源，单个数据源失败不会影响其它结果，并会明确显示失败来源。外部 API 支持超时、429/5xx 退避重试，以及 HTTP、HTTPS、SOCKS 代理。
 
-## 配置
+## 🚀 快速开始配置
 
-在 Koishi 配置中填写 `virustotalKey`（可选）和 `nvdKey`（可选），API 密钥不会从聊天消息读取。OSV 默认启用，不需要密钥。
+`virustotalKey` 和 `nvdKey` 均为可选配置，API Key 只从插件配置读取，不会从聊天消息读取。不填写密钥仍可使用无需密钥的数据源；填写后可启用对应情报源或提高请求配额。
 
-## Nmap 指令（Linux / Windows）
+`proxyMode` 可选择 `config`、`environment` 或 `none`：`config` 使用插件配置的 `proxyUrl`，`environment` 读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 等环境变量，`none` 不使用代理。默认使用 `none`；选择 `config` 时必须填写 `proxyUrl`。
+
+需要使用 Nmap 时，部署者必须开启 `acceptNmapRisk`。该配置默认关闭；关闭时只注册 `raysec.nmap` 状态入口，开启并重载插件后才会注册实际扫描子指令。开启代表部署者已确认并接受扫描风险、责任和后果。
+
+## ⚙️ 完整配置
+
+### 💬 消息回复
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enableQuote` | `boolean` | `true` | Bot 回复指令时引用触发消息。 |
+| `enableMarkdown` | `boolean` | `true` | 使用 Koishi 消息元素优化情报结果、帮助、状态提示、Nmap 结果和 JSON 的显示；关闭后使用纯文本和裸 JSON。 |
+
+### 🔐 情报数据源
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `virustotalKey` | `string` | 未设置 | VirusTotal API Key，用于 IP、域名、URL 和文件哈希情报。 |
+| `nvdKey` | `string` | 未设置 | NVD API Key，填写后可获得更高请求配额。 |
+| `enableOsv` | `boolean` | `true` | 启用无需 API Key 的 OSV 漏洞查询。 |
+| `enableCisaKev` | `boolean` | `true` | 启用 CISA KEV 已知利用漏洞目录查询。 |
+| `enableUrlAnalyze` | `boolean` | `false` | 允许向 VirusTotal 提交 URL 分析任务。 |
+| `cisaKevUrl` | `string` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | CISA KEV 数据地址，可替换为镜像。 |
+
+### 🌐 网络请求
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `requestTimeout` | `number` | `15000` | 外部情报 API 请求超时时间，单位为毫秒；范围为 1000 至 60000。 |
+| `requestRetries` | `number` | `2` | 遇到限流、超时或服务错误后的重试次数；范围为 0 至 5。 |
+| `proxyMode` | `config \| environment \| none` | `none` | 选择插件配置代理、环境变量代理或不使用代理。 |
+| `proxyUrl` | `string` | 未设置 | `proxyMode` 为 `config` 时使用的代理地址，支持 HTTP、HTTPS 和 SOCKS。 |
+
+### 💾 缓存与日志
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `cacheTtlMinutes` | `number` | `10` | 情报结果内存缓存时间，单位为分钟；设为 0 时关闭缓存。 |
+| `logLevel` | `off \| error \| debug` | `error` | 插件日志级别。 |
+
+### 🛰️ Nmap 扫描
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `acceptNmapRisk` | `boolean` | `false` | Nmap 扫描总开关及风险确认；关闭时不注册实际扫描子指令。 |
+| `redactNmapCredentials` | `boolean` | `true` | 在 `ssh-run` 回复和错误中隐藏 SSH 密码，建议保持开启。 |
+| `nmapPath` | `string` | 空字符串 | 优先尝试的 Nmap 命令、可执行文件或目录；失败后继续尝试默认候选路径。 |
+| `nmapDefaultPaths` | `string[]` | `nmap`、Scoop shim、Windows 安装路径、Linux 与 macOS 常用路径 | 依次尝试的 Nmap 命令、可执行文件或目录。 |
+| `nmapTimeout` | `number` | `1800000` | 单次扫描超时时间，单位为毫秒；默认及最大值均为 30 分钟。 |
+| `nmapReplyMaxChars` | `number` | `3700` | Nmap 结果正文最大字符数；超出时截断正文并附带完整结果文件。 |
+
+## 🛰️ Nmap 指令
 
 ```text
+raysec.nmap
 raysec.nmap.basic <target>
 raysec.nmap.quick <target>
 raysec.nmap.version <target>
@@ -43,20 +124,43 @@ raysec.nmap.default <target>
 raysec.nmap.sshrun <address:port> <username:password> <command>
 ```
 
-所有 Nmap 指令都必须先在插件配置勾选 `acceptNmapRisk` 才能执行。勾选代表部署者确认：机器人不进行目标授权校验、安全提醒或二次确认，扫描风险、责任和后果由部署者及操作者自行承担。
+### ⚠️ 风险确认与指令注册
 
-默认端口扫描使用 `-T4 -Pn`；`vuln` 使用 `-sV --script vuln`，`discover` 使用 `-T4 -sn -PE`。`safe`、`intrusive`、`dos`、`external`、`auth`、`exploit`、`malware`、`fuzzer`、`default` 分类统一使用 `-T4 -Pn -sV --script <category>`。目标 URL 会自动提取 hostname。插件通过参数数组调用 Nmap，不经过 shell。
+> `raysec.nmap` 始终注册，用于显示 Nmap 禁用状态或完整子指令帮助。`acceptNmapRisk` 默认关闭；关闭时不注册任何实际扫描子指令，开启并重载插件后才注册全部 `raysec.nmap.*` 扫描指令。勾选代表部署者确认：机器人不进行目标授权校验、安全提醒或二次确认，扫描风险、责任和后果由部署者及操作者自行承担。
 
-`raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。
+### 🔍 扫描方式
 
-Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录；即使自定义路径无效，插件也会继续查找其它候选路径。默认会检查 `nmap`、Linux 的 `/usr/bin/nmap` 与 `/usr/local/bin/nmap`，以及 Windows 的 Scoop shims / current、标准 MSI 安装目录（Program Files、Program Files (x86)、ProgramW6432）和 Chocolatey 路径。Windows 路径中的 `%USERPROFILE%`、`%SCOOP%`、`%ProgramFiles%` 等环境变量会在运行时展开。
+> 默认端口扫描使用 `-T4 -Pn`；`vuln` 使用 `-sV --script vuln`，`discover` 使用 `-T4 -sn -PE`。`safe`、`intrusive`、`dos`、`external`、`auth`、`exploit`、`malware`、`fuzzer`、`default` 分类统一使用 `-T4 -Pn -sV --script <category>`。目标 URL 会自动提取 hostname。插件通过参数数组调用 Nmap，不经过 shell。
 
-`nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，以适配 Discord 的单条消息限制。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
+> `raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。`redactNmapCredentials` 默认开启，会在聊天回复和错误详情中隐藏 SSH 密码；关闭可能导致密码泄露到群聊或私聊。
 
-安装依赖并构建：
+### 📂 路径与安装
 
-```bash
-cd ~/koishi/koishi-app
-npm install
-npm run build
-```
+> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，按 `nmapDefaultPaths` 和平台候选路径顺序继续查找。Windows 默认检查 Scoop shims/current、`%SCOOP%`、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey；Linux 检查 `/usr/bin/nmap` 和 `/usr/local/bin/nmap`；macOS 额外检查 `/opt/homebrew/bin/nmap`。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过。
+
+> Windows 可通过 Scoop 的 `scoop install nmap` 或 WinGet 的 `winget install --id Insecure.Nmap -e` 安装，并确保 Npcap 可用；macOS 可使用 `brew install nmap`。插件不再按操作系统拒绝执行，而是依次运行候选程序的 `nmap --version` 确认可用性。
+
+> Linux 和 Android Termux 可使用对应的包管理器安装 Nmap：
+>
+> ```bash
+> # Debian / Ubuntu
+> sudo apt update
+> sudo apt install nmap
+>
+> # Fedora / RHEL 系发行版
+> sudo dnf install nmap
+>
+> # Arch Linux / Manjaro
+> sudo pacman -S nmap
+>
+> # Alpine Linux
+> sudo apk add nmap
+>
+> # Android Termux
+> pkg update
+> pkg install nmap
+> ```
+
+### ⏱️ 超时与结果
+
+> `nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，Markdown 围栏也会计入长度。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。

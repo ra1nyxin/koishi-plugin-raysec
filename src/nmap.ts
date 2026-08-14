@@ -40,10 +40,15 @@ export interface SshRunCredentials {
   password: string
 }
 
-export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.env) {
+function getEnvValue(env: NodeJS.ProcessEnv, name: string) {
+  const entry = Object.entries(env).find(([key]) => key.toUpperCase() === name.toUpperCase())
+  return entry?.[1]
+}
+
+export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   let unresolved = false
   const value = input.replace(/%([^%]+)%/g, (_, name: string) => {
-    const replacement = env[name]
+    const replacement = getEnvValue(env, name)
     if (replacement === undefined) unresolved = true
     return replacement || ''
   }).trim()
@@ -51,19 +56,20 @@ export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.e
 }
 
 export function getPlatformNmapPaths(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env) {
+  if (platform === 'darwin') return ['nmap', '/opt/homebrew/bin/nmap', '/usr/local/bin/nmap', '/usr/bin/nmap']
   if (platform !== 'win32') return ['nmap', '/usr/bin/nmap', '/usr/local/bin/nmap']
-  const userProfile = env.USERPROFILE
-  const scoopRoot = env.SCOOP || (userProfile && win32.join(userProfile, 'scoop'))
+  const userProfile = getEnvValue(env, 'USERPROFILE')
+  const scoopRoot = getEnvValue(env, 'SCOOP') || (userProfile && win32.join(userProfile, 'scoop'))
   const paths = [
     'nmap',
     userProfile && win32.join(userProfile, 'scoop', 'shims', 'nmap.exe'),
     userProfile && win32.join(userProfile, 'scoop', 'apps', 'nmap', 'current', 'nmap.exe'),
     scoopRoot && win32.join(scoopRoot, 'shims', 'nmap.exe'),
     scoopRoot && win32.join(scoopRoot, 'apps', 'nmap', 'current', 'nmap.exe'),
-    env.ProgramFiles && win32.join(env.ProgramFiles, 'Nmap', 'nmap.exe'),
-    env['ProgramFiles(x86)'] && win32.join(env['ProgramFiles(x86)'], 'Nmap', 'nmap.exe'),
-    env.ProgramW6432 && win32.join(env.ProgramW6432, 'Nmap', 'nmap.exe'),
-    env.ProgramData && win32.join(env.ProgramData, 'chocolatey', 'bin', 'nmap.exe'),
+    getEnvValue(env, 'ProgramFiles') && win32.join(getEnvValue(env, 'ProgramFiles')!, 'Nmap', 'nmap.exe'),
+    getEnvValue(env, 'ProgramFiles(x86)') && win32.join(getEnvValue(env, 'ProgramFiles(x86)')!, 'Nmap', 'nmap.exe'),
+    getEnvValue(env, 'ProgramW6432') && win32.join(getEnvValue(env, 'ProgramW6432')!, 'Nmap', 'nmap.exe'),
+    getEnvValue(env, 'ProgramData') && win32.join(getEnvValue(env, 'ProgramData')!, 'chocolatey', 'bin', 'nmap.exe'),
   ].filter((path): path is string => Boolean(path))
   const seen = new Set<string>()
   return paths.filter((path) => {
@@ -74,8 +80,12 @@ export function getPlatformNmapPaths(platform: NodeJS.Platform = process.platfor
   })
 }
 
-export function getNmapCandidates(configuredPath: string, configuredPaths: string[], platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env) {
-  const candidates = [configuredPath, ...configuredPaths, ...getPlatformNmapPaths(platform, env)]
+export function getNmapCandidates(
+  config: Pick<Config, 'nmapPath' | 'nmapDefaultPaths'>,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const candidates = [config.nmapPath, ...config.nmapDefaultPaths, ...getPlatformNmapPaths(platform, env)]
   const seen = new Set<string>()
   return candidates.flatMap((candidate) => {
     const value = expandNmapPath(candidate, env)
@@ -171,33 +181,40 @@ export function truncateNmapOutput(output: string, maxChars: number) {
   return `${output.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`
 }
 
+export function replaceSensitiveNmapArgs(value: string, args: string[], displayArgs: string[]) {
+  return args.reduce((result, argument, index) => {
+    const replacement = displayArgs[index]
+    if (!replacement || replacement === argument) return result
+    return result.split(argument).join(replacement)
+  }, value)
+}
+
 export class NmapRunner {
   private resolvedPath?: string
 
   constructor(private readonly config: Config) {}
 
   async run(mode: NmapMode, input: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
-    if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
     if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
-    if (process.platform !== 'linux' && process.platform !== 'win32') throw new Error('当前版本的 Nmap 功能仅支持 Linux 或 Windows 部署环境。')
     const target = normalizeNmapTarget(input)
     const args = buildNmapArgs(mode, target)
     return this.execute(mode, target, args, onStart)
   }
 
   async runSshRun(input: string, credentials: string, remoteCommand: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
-    if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
     if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
-    if (process.platform !== 'linux' && process.platform !== 'win32') throw new Error('当前版本的 Nmap 功能仅支持 Linux 或 Windows 部署环境。')
     const target = parseSshRunTarget(input)
     const account = parseSshRunCredentials(credentials)
     const args = buildNmapSshRunArgs(target, account, remoteCommand)
-    return this.execute('sshrun', `${target.host}:${target.port}`, args, onStart)
+    const displayArgs = this.config.redactNmapCredentials
+      ? buildNmapSshRunArgs(target, { ...account, password: '***' }, remoteCommand)
+      : args
+    return this.execute('sshrun', `${target.host}:${target.port}`, args, onStart, displayArgs)
   }
 
-  private async execute(mode: NmapMode, target: string, args: string[], onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
+  private async execute(mode: NmapMode, target: string, args: string[], onStart?: (target: string) => Promise<void> | void, displayArgs = args): Promise<NmapResult> {
     const executable = await this.resolveExecutable()
-    const command = [executable, ...args].map((item) => JSON.stringify(item)).join(' ')
+    const command = [executable, ...displayArgs].map((item) => JSON.stringify(item)).join(' ')
     try {
       await onStart?.(target)
       const result = await execFileAsync(executable, args, {
@@ -205,9 +222,14 @@ export class NmapRunner {
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
       })
-      return { mode, target, command, output: (result.stdout || result.stderr || '').trim() }
+      const output = replaceSensitiveNmapArgs((result.stdout || result.stderr || '').trim(), args, displayArgs)
+      return { mode, target, command, output }
     } catch (error: any) {
-      const detail = [error.stdout, error.stderr, error.message].filter(Boolean).join('\n').trim()
+      const detail = replaceSensitiveNmapArgs(
+        [error.stdout, error.stderr, error.message].filter(Boolean).join('\n').trim(),
+        args,
+        displayArgs,
+      )
       if (error.code === 'ENOENT') throw new Error(`找不到 Nmap 可执行文件：${executable}`)
       if (error.killed || error.signal === 'SIGTERM') throw new Error(`Nmap 扫描超时（>${this.config.nmapTimeout}ms）。`)
       throw new Error(`Nmap 执行失败：${detail.slice(-1800)}`)
@@ -216,21 +238,22 @@ export class NmapRunner {
 
   private async resolveExecutable() {
     if (this.resolvedPath) return this.resolvedPath
-    const configured = this.config.nmapPath.trim()
-    const candidates = getNmapCandidates(configured, this.config.nmapDefaultPaths)
+    const candidates = getNmapCandidates(this.config)
     const tried: string[] = []
     for (const candidate of candidates) {
       const executable = await this.normalizeCandidate(candidate)
       tried.push(executable)
       try {
-        await execFileAsync(executable, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024 })
+        await execFileAsync(executable, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true })
         this.resolvedPath = executable
         return executable
       } catch {
         // Try the next configured candidate.
       }
     }
-    const source = configured ? `自定义路径 ${configured} 及默认路径列表：${tried.join('、') || '为空'}` : `默认路径列表：${tried.join('、') || '为空'}`
+    const source = this.config.nmapPath.trim()
+      ? `自定义路径及默认路径列表：${tried.join('、') || '为空'}`
+      : `默认路径列表：${tried.join('、') || '为空'}`
     throw new Error(`未找到可用的 Nmap（${source}）。请安装 Nmap 或修改 nmapPath/nmapDefaultPaths。`)
   }
 

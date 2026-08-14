@@ -21,9 +21,14 @@ export class RaysecHttpClient {
   private readonly api: AxiosInstance
   private readonly retries: number
 
-  constructor(config: Pick<Config, 'requestTimeout' | 'requestRetries' | 'proxy'>, adapter?: AxiosAdapter) {
-    const proxy = config.proxy?.trim()
-    const agent = proxy ? new ProxyAgent({ getProxyForUrl: () => proxy }) : undefined
+  constructor(config: Pick<Config, 'requestTimeout' | 'requestRetries' | 'proxyMode' | 'proxyUrl'>, adapter?: AxiosAdapter) {
+    const proxyUrl = config.proxyUrl?.trim()
+    if (config.proxyMode === 'config' && !proxyUrl) throw new Error('proxyMode 为 config 时必须填写 proxyUrl。')
+    const agent = config.proxyMode === 'environment'
+      ? new ProxyAgent()
+      : config.proxyMode === 'config'
+        ? new ProxyAgent({ getProxyForUrl: () => proxyUrl! })
+        : undefined
     this.api = axios.create({
       timeout: config.requestTimeout,
       adapter,

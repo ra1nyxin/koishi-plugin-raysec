@@ -1,4 +1,4 @@
-import type { Context } from 'koishi'
+import { h, type Context } from 'koishi'
 import { NmapRunner, truncateNmapOutput, type NmapMode } from '../nmap'
 
 function estimateDuration(mode: NmapMode) {
@@ -21,13 +21,25 @@ function register(ctx: Context, runner: NmapRunner, name: string, mode: NmapMode
         const result = await runner.run(mode, target, async (normalizedTarget) => {
           await session.send(`[*] Nmap ${mode} 扫描已开始\n[*] 目标：${normalizedTarget}\n[*] 预计耗时：${estimateDuration(mode)}，最长 30 分钟。`)
         })
-        return [
+        const header = [
           `[*] Nmap ${mode} 扫描结果`,
           `[*] 目标：${result.target}`,
           `[*] 命令：${result.command}`,
           '[+] 扫描完成',
-          result.output ? truncateNmapOutput(result.output, replyMaxChars) : '[!] Nmap 未返回可显示的输出。',
         ].join('\n')
+        const maxReplyChars = Math.min(replyMaxChars, 3700)
+        const outputLimit = Math.max(0, maxReplyChars - header.length - 1)
+        const truncated = result.output.length > outputLimit
+        const output = result.output ? truncateNmapOutput(result.output, outputLimit) : '[!] Nmap 未返回可显示的输出。'
+        const reply = `${header}\n${output}`
+        if (!truncated) return reply
+
+        const filename = `raysec-nmap-${mode}-${result.target.replace(/[^a-z\d.-]/gi, '_')}.txt`
+        await session.send([
+          reply,
+          h.file(Buffer.from(result.output, 'utf8'), 'text/plain', { file: filename }),
+        ])
+        return
       } catch (error) {
         return `[-] Nmap 扫描失败：${(error as Error).message}`
       }

@@ -48,7 +48,7 @@ raysec.nmap.default <target>
 
 Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录；留空时按 `nmapDefaultPaths` 顺序查找。默认候选为 `nmap`、`/usr/bin/nmap`、`/usr/local/bin/nmap`、`/opt/homebrew/bin/nmap`。自定义路径优先于默认列表。
 
-`nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 控制单次发送到聊天平台的扫描结果最大字符数，超出部分会截断并标记，避免长输出导致发送失败或刷屏。
+`nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，以适配 Discord 的单条消息限制。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
 
 安装依赖并构建：
 

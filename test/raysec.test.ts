@@ -81,6 +81,10 @@ test('Nmap requires explicit risk acceptance before path lookup', async () => {
 
 test('Nmap output truncation retains a clear marker', () => {
   const output = truncateNmapOutput('abcdefghij', 5)
-  assert.match(output, /^abcde/)
-  assert.match(output, /输出已截断/)
+  assert.ok(output.length <= 5)
+  assert.equal(output, 'abcde')
+
+  const longOutput = truncateNmapOutput('a'.repeat(200), 100)
+  assert.ok(longOutput.length <= 100)
+  assert.match(longOutput, /输出已截断/)
 })

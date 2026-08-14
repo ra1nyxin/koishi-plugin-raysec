@@ -108,10 +108,10 @@ export const Config: Schema<Config> = Schema.intersect([
       .step(5000)
       .description('⏳ Nmap 单次扫描超时时间（毫秒，默认及最大为 30 分钟）'),
     nmapReplyMaxChars: Schema.number()
-      .default(12000)
+      .default(3700)
       .min(1000)
-      .max(60000)
+      .max(3700)
       .step(1000)
-      .description('📏 发送到聊天平台的 Nmap 结果最大字符数，超出部分将截断'),
+      .description('📏 Discord Nmap 结果正文最大字符数（最大 3700；超出时附带完整结果文件）'),
   }).description('🛰️ Nmap 扫描配置 ⚙️'),
 ])

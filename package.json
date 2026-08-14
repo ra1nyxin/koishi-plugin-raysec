@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-raysec",
-  "description": "Linux-only Koishi security intelligence and Nmap scanning plugin.",
-  "version": "0.0.3",
+  "description": "Koishi security intelligence and Nmap scanning plugin for Linux and Windows.",
+  "version": "0.0.4",
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
   "files": [

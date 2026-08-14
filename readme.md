@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/koishi-plugin-raysec?style=flat-square)](https://www.npmjs.com/package/koishi-plugin-raysec)
 
-raysec 是一个 Linux-only 的 Koishi 安全情报和 Nmap 扫描插件。Nmap 指令由当前部署机器上的可配置执行器运行，后续可替换为远程扫描执行器。
+raysec 是一个支持 Linux 和 Windows 的 Koishi 安全情报和 Nmap 扫描插件。Nmap 指令由当前部署机器上的可配置执行器运行，后续可替换为远程扫描执行器。
 
 ## 当前指令
 
@@ -23,7 +23,7 @@ raysec.help
 
 在 Koishi 配置中填写 `virustotalKey`（可选）和 `nvdKey`（可选），API 密钥不会从聊天消息读取。OSV 默认启用，不需要密钥。
 
-## Nmap 指令（Linux）
+## Nmap 指令（Linux / Windows）
 
 ```text
 raysec.nmap.basic <target>
@@ -49,7 +49,7 @@ raysec.nmap.sshrun <address:port> <username:password> <command>
 
 `raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。
 
-Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录；留空时按 `nmapDefaultPaths` 顺序查找。默认候选为 `nmap`、`/usr/bin/nmap`、`/usr/local/bin/nmap`、`/opt/homebrew/bin/nmap`。自定义路径优先于默认列表。
+Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录；即使自定义路径无效，插件也会继续查找其它候选路径。默认会检查 `nmap`、Linux 的 `/usr/bin/nmap` 与 `/usr/local/bin/nmap`，以及 Windows 的 Scoop shims / current、标准 MSI 安装目录（Program Files、Program Files (x86)、ProgramW6432）和 Chocolatey 路径。Windows 路径中的 `%USERPROFILE%`、`%SCOOP%`、`%ProgramFiles%` 等环境变量会在运行时展开。
 
 `nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，以适配 Discord 的单条消息限制。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
 

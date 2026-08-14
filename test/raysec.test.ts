@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { AxiosAdapter } from 'axios'
 import type { Config } from '../src/config'
 import { formatText } from '../src/formatter'
-import { buildNmapArgs, buildNmapSshRunArgs, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, truncateNmapOutput } from '../src/nmap'
+import { buildNmapArgs, buildNmapSshRunArgs, expandNmapPath, getNmapCandidates, getPlatformNmapPaths, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, truncateNmapOutput } from '../src/nmap'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
 import { classify } from '../src/services'
 
@@ -91,6 +91,24 @@ test('Nmap ssh-run parses credentials and builds script arguments', () => {
   ])
   assert.throws(() => parseSshRunTarget('11.22.33.44:0'), /1 到 65535/)
   assert.throws(() => parseSshRunCredentials('user password'), /账户:密码/)
+})
+
+test('Windows Nmap candidates include Scoop and common installer paths', () => {
+  const env = {
+    USERPROFILE: 'C:\\Users\\ray',
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+    ProgramW6432: 'C:\\Program Files',
+    ProgramData: 'C:\\ProgramData',
+  }
+  const defaults = getPlatformNmapPaths('win32', env)
+  assert.ok(defaults.includes('C:\\Users\\ray\\scoop\\shims\\nmap.exe'))
+  assert.ok(defaults.includes('C:\\Program Files\\Nmap\\nmap.exe'))
+  assert.ok(defaults.includes('C:\\Program Files (x86)\\Nmap\\nmap.exe'))
+  assert.equal(expandNmapPath('%ProgramFiles%\\Nmap\\nmap.exe', env), 'C:\\Program Files\\Nmap\\nmap.exe')
+  assert.equal(expandNmapPath('%UNKNOWN%\\nmap.exe', env), undefined)
+  const candidates = getNmapCandidates('D:\\Tools\\nmap.exe', ['nmap', '%ProgramFiles%\\Nmap\\nmap.exe'], 'win32', env)
+  assert.deepEqual(candidates.slice(0, 3), ['D:\\Tools\\nmap.exe', 'nmap', 'C:\\Program Files\\Nmap\\nmap.exe'])
 })
 
 test('Nmap requires explicit risk acceptance before path lookup', async () => {

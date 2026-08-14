@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { Config } from './config'
 
@@ -38,6 +38,53 @@ export interface SshRunTarget {
 export interface SshRunCredentials {
   username: string
   password: string
+}
+
+export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.env) {
+  let unresolved = false
+  const value = input.replace(/%([^%]+)%/g, (_, name: string) => {
+    const replacement = env[name]
+    if (replacement === undefined) unresolved = true
+    return replacement || ''
+  }).trim()
+  return unresolved || !value ? undefined : value
+}
+
+export function getPlatformNmapPaths(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env) {
+  if (platform !== 'win32') return ['nmap', '/usr/bin/nmap', '/usr/local/bin/nmap']
+  const userProfile = env.USERPROFILE
+  const scoopRoot = env.SCOOP || (userProfile && win32.join(userProfile, 'scoop'))
+  const paths = [
+    'nmap',
+    userProfile && win32.join(userProfile, 'scoop', 'shims', 'nmap.exe'),
+    userProfile && win32.join(userProfile, 'scoop', 'apps', 'nmap', 'current', 'nmap.exe'),
+    scoopRoot && win32.join(scoopRoot, 'shims', 'nmap.exe'),
+    scoopRoot && win32.join(scoopRoot, 'apps', 'nmap', 'current', 'nmap.exe'),
+    env.ProgramFiles && win32.join(env.ProgramFiles, 'Nmap', 'nmap.exe'),
+    env['ProgramFiles(x86)'] && win32.join(env['ProgramFiles(x86)'], 'Nmap', 'nmap.exe'),
+    env.ProgramW6432 && win32.join(env.ProgramW6432, 'Nmap', 'nmap.exe'),
+    env.ProgramData && win32.join(env.ProgramData, 'chocolatey', 'bin', 'nmap.exe'),
+  ].filter((path): path is string => Boolean(path))
+  const seen = new Set<string>()
+  return paths.filter((path) => {
+    const key = path.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+export function getNmapCandidates(configuredPath: string, configuredPaths: string[], platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env) {
+  const candidates = [configuredPath, ...configuredPaths, ...getPlatformNmapPaths(platform, env)]
+  const seen = new Set<string>()
+  return candidates.flatMap((candidate) => {
+    const value = expandNmapPath(candidate, env)
+    if (!value) return []
+    const key = platform === 'win32' ? value.toLowerCase() : value
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [value]
+  })
 }
 
 function isIpv4(value: string) {
@@ -132,7 +179,7 @@ export class NmapRunner {
   async run(mode: NmapMode, input: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
     if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
     if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
-    if (process.platform !== 'linux') throw new Error('当前版本的 Nmap 功能仅支持 Linux 部署环境。')
+    if (process.platform !== 'linux' && process.platform !== 'win32') throw new Error('当前版本的 Nmap 功能仅支持 Linux 或 Windows 部署环境。')
     const target = normalizeNmapTarget(input)
     const args = buildNmapArgs(mode, target)
     return this.execute(mode, target, args, onStart)
@@ -141,7 +188,7 @@ export class NmapRunner {
   async runSshRun(input: string, credentials: string, remoteCommand: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
     if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
     if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
-    if (process.platform !== 'linux') throw new Error('当前版本的 Nmap 功能仅支持 Linux 部署环境。')
+    if (process.platform !== 'linux' && process.platform !== 'win32') throw new Error('当前版本的 Nmap 功能仅支持 Linux 或 Windows 部署环境。')
     const target = parseSshRunTarget(input)
     const account = parseSshRunCredentials(credentials)
     const args = buildNmapSshRunArgs(target, account, remoteCommand)
@@ -170,12 +217,10 @@ export class NmapRunner {
   private async resolveExecutable() {
     if (this.resolvedPath) return this.resolvedPath
     const configured = this.config.nmapPath.trim()
-    const candidates = configured ? [configured] : this.config.nmapDefaultPaths
+    const candidates = getNmapCandidates(configured, this.config.nmapDefaultPaths)
     const tried: string[] = []
     for (const candidate of candidates) {
-      const value = candidate.trim()
-      if (!value) continue
-      const executable = await this.normalizeCandidate(value)
+      const executable = await this.normalizeCandidate(candidate)
       tried.push(executable)
       try {
         await execFileAsync(executable, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024 })
@@ -185,14 +230,15 @@ export class NmapRunner {
         // Try the next configured candidate.
       }
     }
-    const source = configured ? `自定义路径 ${configured}` : `默认路径列表：${tried.join('、') || '为空'}`
+    const source = configured ? `自定义路径 ${configured} 及默认路径列表：${tried.join('、') || '为空'}` : `默认路径列表：${tried.join('、') || '为空'}`
     throw new Error(`未找到可用的 Nmap（${source}）。请安装 Nmap 或修改 nmapPath/nmapDefaultPaths。`)
   }
 
   private async normalizeCandidate(candidate: string) {
-    if (!isAbsolute(candidate)) return candidate
+    const path = process.platform === 'win32' ? win32 : { isAbsolute, join }
+    if (!path.isAbsolute(candidate)) return candidate
     try {
-      if ((await stat(candidate)).isDirectory()) return join(candidate, 'nmap')
+      if ((await stat(candidate)).isDirectory()) return path.join(candidate, process.platform === 'win32' ? 'nmap.exe' : 'nmap')
     } catch {
       // Let the version probe produce the final not-found message.
     }

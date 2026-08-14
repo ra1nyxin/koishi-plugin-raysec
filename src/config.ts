@@ -93,14 +93,26 @@ export const Config: Schema<Config> = Schema.intersect([
       .description('⚠️ 我已确认：启用后可执行全部 Nmap 扫描与 NSE 脚本分类；机器人不会进行目标授权校验、安全提醒或二次确认，所有操作风险、责任和后果由部署者及操作者自行承担'),
     enableNmap: Schema.boolean()
       .default(true)
-      .description('🛰️ 是否启用当前部署 Linux 机器上的 Nmap 指令'),
+      .description('🛰️ 是否启用当前部署 Linux 或 Windows 机器上的 Nmap 指令'),
     nmapPath: Schema.string()
       .default('')
       .description('🧭 自定义 Nmap 命令、可执行文件或目录（留空则按默认候选路径查找）'),
     nmapDefaultPaths: Schema.array(String)
       .role('table')
-      .default(['nmap', '/usr/bin/nmap', '/usr/local/bin/nmap', '/opt/homebrew/bin/nmap'])
-      .description('📂 Nmap 默认候选路径，支持 nmap、/usr/bin/nmap 或 /usr/bin 目录'),
+      .default([
+        'nmap',
+        '%USERPROFILE%\\scoop\\shims\\nmap.exe',
+        '%USERPROFILE%\\scoop\\apps\\nmap\\current\\nmap.exe',
+        '%SCOOP%\\shims\\nmap.exe',
+        '%SCOOP%\\apps\\nmap\\current\\nmap.exe',
+        '%ProgramFiles%\\Nmap\\nmap.exe',
+        '%ProgramFiles(x86)%\\Nmap\\nmap.exe',
+        '%ProgramW6432%\\Nmap\\nmap.exe',
+        '%ProgramData%\\chocolatey\\bin\\nmap.exe',
+        '/usr/bin/nmap',
+        '/usr/local/bin/nmap',
+      ])
+      .description('📂 Nmap 候选路径；支持 Linux、Scoop、MSI 安装目录、Chocolatey 和自定义路径'),
     nmapTimeout: Schema.number()
       .default(1800000)
       .min(5000)

@@ -36,6 +36,8 @@ function renderHelp() {
     'nmap -T4 -Pn -sV --script fuzzer 目标',
     'raysec.nmap.default [目标] 运行默认推荐脚本完成常用服务安全检查',
     'nmap -T4 -Pn -sV --script default 目标',
+    'raysec.nmap.sshrun [地址:端口] [账户:密码] [命令] 通过 SSH 凭据执行远程命令',
+    'nmap -sV -p 端口 --script=ssh-run --script-args="ssh-run.username=账户,ssh-run.password=密码,ssh-run.cmd=命令" 地址',
     'raysec.help 显示本指令总览',
   ].join('\n')
 }

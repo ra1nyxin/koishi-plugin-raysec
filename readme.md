@@ -40,11 +40,14 @@ raysec.nmap.exploit <target>
 raysec.nmap.malware <target>
 raysec.nmap.fuzzer <target>
 raysec.nmap.default <target>
+raysec.nmap.sshrun <address:port> <username:password> <command>
 ```
 
 所有 Nmap 指令都必须先在插件配置勾选 `acceptNmapRisk` 才能执行。勾选代表部署者确认：机器人不进行目标授权校验、安全提醒或二次确认，扫描风险、责任和后果由部署者及操作者自行承担。
 
 默认端口扫描使用 `-T4 -Pn`；`vuln` 使用 `-sV --script vuln`，`discover` 使用 `-T4 -sn -PE`。`safe`、`intrusive`、`dos`、`external`、`auth`、`exploit`、`malware`、`fuzzer`、`default` 分类统一使用 `-T4 -Pn -sV --script <category>`。目标 URL 会自动提取 hostname。插件通过参数数组调用 Nmap，不经过 shell。
+
+`raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。
 
 Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录；留空时按 `nmapDefaultPaths` 顺序查找。默认候选为 `nmap`、`/usr/bin/nmap`、`/usr/local/bin/nmap`、`/opt/homebrew/bin/nmap`。自定义路径优先于默认列表。
 

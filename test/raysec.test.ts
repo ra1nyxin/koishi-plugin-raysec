@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { AxiosAdapter } from 'axios'
 import type { Config } from '../src/config'
 import { formatText } from '../src/formatter'
-import { buildNmapArgs, normalizeNmapTarget, NmapRunner, truncateNmapOutput } from '../src/nmap'
+import { buildNmapArgs, buildNmapSshRunArgs, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, truncateNmapOutput } from '../src/nmap'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
 import { classify } from '../src/services'
 
@@ -74,6 +74,22 @@ test('Nmap normalizes targets and preserves mode arguments', () => {
   assert.throws(() => normalizeNmapTarget('999.1.1.1'), /有效的 IPv4/)
   assert.deepEqual(buildNmapArgs('vuln', 'example.com'), ['-T4', '-Pn', '-sV', '--script', 'vuln', 'example.com'])
   assert.deepEqual(buildNmapArgs('safe', 'example.com'), ['-T4', '-Pn', '-sV', '--script', 'safe', 'example.com'])
+})
+
+test('Nmap ssh-run parses credentials and builds script arguments', () => {
+  assert.deepEqual(parseSshRunTarget('11.22.33.44:1234'), { host: '11.22.33.44', port: 1234 })
+  assert.deepEqual(parseSshRunCredentials('user:password'), { username: 'user', password: 'password' })
+  assert.deepEqual(buildNmapSshRunArgs(
+    { host: '11.22.33.44', port: 1234 },
+    { username: 'user', password: 'password' },
+    'ls -lah',
+  ), [
+    '-sV', '-p', '1234', '--script=ssh-run',
+    '--script-args=ssh-run.username=user,ssh-run.password=password,ssh-run.cmd=ls -lah',
+    '11.22.33.44',
+  ])
+  assert.throws(() => parseSshRunTarget('11.22.33.44:0'), /1 到 65535/)
+  assert.throws(() => parseSshRunCredentials('user password'), /账户:密码/)
 })
 
 test('Nmap requires explicit risk acceptance before path lookup', async () => {

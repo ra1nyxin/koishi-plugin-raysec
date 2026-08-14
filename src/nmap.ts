@@ -21,12 +21,23 @@ export type NmapMode =
   | 'malware'
   | 'fuzzer'
   | 'default'
+  | 'sshrun'
 
 export interface NmapResult {
   mode: NmapMode
   target: string
   command: string
   output: string
+}
+
+export interface SshRunTarget {
+  host: string
+  port: number
+}
+
+export interface SshRunCredentials {
+  username: string
+  password: string
 }
 
 function isIpv4(value: string) {
@@ -54,6 +65,36 @@ export function normalizeNmapTarget(input: string) {
   if (/^\d+(?:\.\d+){3}$/.test(value)) throw new Error('目标必须是有效的 IPv4 地址、域名或 HTTP/HTTPS URL。')
   if (isDomain(value)) return value.toLowerCase()
   throw new Error('目标必须是有效的 IPv4 地址、域名或 HTTP/HTTPS URL。')
+}
+
+export function parseSshRunTarget(input: string): SshRunTarget {
+  const value = input.trim()
+  const separator = value.lastIndexOf(':')
+  if (separator <= 0 || separator === value.length - 1) throw new Error('SSH 目标格式应为 地址:端口，例如 11.22.33.44:22。')
+  const host = normalizeNmapTarget(value.slice(0, separator))
+  const port = Number(value.slice(separator + 1))
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SSH 端口必须在 1 到 65535 之间。')
+  return { host, port }
+}
+
+export function parseSshRunCredentials(input: string): SshRunCredentials {
+  const separator = input.indexOf(':')
+  if (separator <= 0 || separator === input.length - 1 || /[\0\r\n\s]/.test(input)) throw new Error('账户格式应为 账户:密码，且不能包含空白或换行字符。')
+  return { username: input.slice(0, separator), password: input.slice(separator + 1) }
+}
+
+function escapeNseArgument(value: string) {
+  return value.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/=/g, '\\=')
+}
+
+export function buildNmapSshRunArgs(target: SshRunTarget, credentials: SshRunCredentials, command: string) {
+  if (!command.trim() || /[\0\r\n]/.test(command)) throw new Error('SSH 远程命令不能为空，也不能包含换行字符。')
+  const scriptArgs = [
+    `ssh-run.username=${escapeNseArgument(credentials.username)}`,
+    `ssh-run.password=${escapeNseArgument(credentials.password)}`,
+    `ssh-run.cmd=${escapeNseArgument(command.trim())}`,
+  ].join(',')
+  return ['-sV', '-p', String(target.port), '--script=ssh-run', `--script-args=${scriptArgs}`, target.host]
 }
 
 export function buildNmapArgs(mode: NmapMode, target: string) {
@@ -93,8 +134,22 @@ export class NmapRunner {
     if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
     if (process.platform !== 'linux') throw new Error('当前版本的 Nmap 功能仅支持 Linux 部署环境。')
     const target = normalizeNmapTarget(input)
-    const executable = await this.resolveExecutable()
     const args = buildNmapArgs(mode, target)
+    return this.execute(mode, target, args, onStart)
+  }
+
+  async runSshRun(input: string, credentials: string, remoteCommand: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
+    if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
+    if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
+    if (process.platform !== 'linux') throw new Error('当前版本的 Nmap 功能仅支持 Linux 部署环境。')
+    const target = parseSshRunTarget(input)
+    const account = parseSshRunCredentials(credentials)
+    const args = buildNmapSshRunArgs(target, account, remoteCommand)
+    return this.execute('sshrun', `${target.host}:${target.port}`, args, onStart)
+  }
+
+  private async execute(mode: NmapMode, target: string, args: string[], onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
+    const executable = await this.resolveExecutable()
     const command = [executable, ...args].map((item) => JSON.stringify(item)).join(' ')
     try {
       await onStart?.(target)

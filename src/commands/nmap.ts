@@ -46,6 +46,35 @@ function register(ctx: Context, runner: NmapRunner, name: string, mode: NmapMode
     })
 }
 
+function registerSshRun(ctx: Context, runner: NmapRunner, replyMaxChars: number) {
+  ctx.command('raysec.nmap.sshrun <target> <credentials> <command:text>', '通过 SSH 凭据执行指定远程命令并返回脚本输出')
+    .action(async ({ session }, target, credentials, command) => {
+      try {
+        const result = await runner.runSshRun(target, credentials, command, async (normalizedTarget) => {
+          await session.send(`[*] Nmap ssh-run 已开始\n[*] 目标：${normalizedTarget}\n[*] 预计耗时：约 1 至 5 分钟，最长 30 分钟。`)
+        })
+        const header = [
+          '[*] Nmap ssh-run 扫描结果',
+          `[*] 目标：${result.target}`,
+          `[*] 命令：${result.command}`,
+          '[+] 扫描完成',
+        ].join('\n')
+        const maxReplyChars = Math.min(replyMaxChars, 3700)
+        const outputLimit = Math.max(0, maxReplyChars - header.length - 1)
+        const truncated = result.output.length > outputLimit
+        const output = result.output ? truncateNmapOutput(result.output, outputLimit) : '[!] Nmap 未返回可显示的输出。'
+        const reply = `${header}\n${output}`
+        if (!truncated) return reply
+        await session.send([
+          reply,
+          h.file(Buffer.from(result.output, 'utf8'), 'text/plain', { file: `raysec-nmap-sshrun-${result.target.replace(/[^a-z\d.-]/gi, '_')}.txt` }),
+        ])
+      } catch (error) {
+        return `[-] Nmap ssh-run 执行失败：${(error as Error).message}`
+      }
+    })
+}
+
 export function registerNmap(ctx: Context, runner: NmapRunner, replyMaxChars: number) {
   register(ctx, runner, 'basic', 'basic', '扫描常用 TCP 端口并初步识别目标网络暴露面', replyMaxChars)
   register(ctx, runner, 'quick', 'quick', '使用快速端口列表初步确认目标开放服务情况', replyMaxChars)
@@ -61,4 +90,5 @@ export function registerNmap(ctx: Context, runner: NmapRunner, replyMaxChars: nu
   register(ctx, runner, 'malware', 'malware', '检测已知后门恶意软件与主机失陷迹象特征', replyMaxChars)
   register(ctx, runner, 'fuzzer', 'fuzzer', '向服务发送模糊测试数据发现异常崩溃', replyMaxChars)
   register(ctx, runner, 'default', 'default', '运行默认推荐脚本完成常用服务安全检查', replyMaxChars)
+  registerSshRun(ctx, runner, replyMaxChars)
 }

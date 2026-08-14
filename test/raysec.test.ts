@@ -36,6 +36,7 @@ test('classify validates IPv4 and HTTP URLs', () => {
   assert.throws(() => classify('999.8.8.8'), /0 到 255/)
   assert.deepEqual(classify('https://example.com/a'), { type: 'url', value: 'https://example.com/a' })
   assert.throws(() => classify('https://'), /有效主机名/)
+  assert.throws(() => classify('CNNVD-202303-617'), /无法识别目标/)
 })
 
 test('OSV CVE query uses the vulnerability detail endpoint', async () => {

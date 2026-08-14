@@ -111,7 +111,7 @@ export const Config: Schema<Config> = Schema.intersect([
       .default(3700)
       .min(1000)
       .max(3700)
-      .step(1000)
+      .step(100)
       .description('📏 Discord Nmap 结果正文最大字符数（最大 3700；超出时附带完整结果文件）'),
   }).description('🛰️ Nmap 扫描配置 ⚙️'),
 ])

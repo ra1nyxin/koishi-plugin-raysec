@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AxiosAdapter } from 'axios'
+import type { Config } from '../src/config'
+import { buildNmapArgs, normalizeNmapTarget, NmapRunner, truncateNmapOutput } from '../src/nmap'
+import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
+import { classify } from '../src/services'
+
+const config: Config = {
+  virustotalKey: undefined,
+  nvdKey: undefined,
+  enableOsv: true,
+  enableCisaKev: false,
+  enableUrlAnalyze: false,
+  cisaKevUrl: 'https://example.invalid/kev.json',
+  requestTimeout: 1000,
+  requestRetries: 0,
+  proxy: undefined,
+  cacheTtlMinutes: 0,
+  logLevel: 'off',
+  acceptNmapRisk: false,
+  enableNmap: true,
+  nmapPath: '',
+  nmapDefaultPaths: ['nmap'],
+  nmapTimeout: 5000,
+  nmapReplyMaxChars: 12000,
+}
+
+function response(request: any, data: unknown) {
+  return { config: request, data, headers: {}, status: 200, statusText: 'OK' }
+}
+
+test('classify validates IPv4 and HTTP URLs', () => {
+  assert.deepEqual(classify('8.8.8.8'), { type: 'ip', value: '8.8.8.8' })
+  assert.throws(() => classify('999.8.8.8'), /0 到 255/)
+  assert.deepEqual(classify('https://example.com/a'), { type: 'url', value: 'https://example.com/a' })
+  assert.throws(() => classify('https://'), /有效主机名/)
+})
+
+test('OSV CVE query uses the vulnerability detail endpoint', async () => {
+  const urls: string[] = []
+  const adapter: AxiosAdapter = async (request) => {
+    urls.push(request.url || '')
+    return response(request, { id: 'CVE-2024-3094', affected: [{ package: { name: 'xz' } }] }) as any
+  }
+  const providers = new Providers(config, new RaysecHttpClient(config, adapter))
+  const results = await providers.query({ type: 'cve', value: 'CVE-2024-3094' })
+  assert.ok(urls.includes('https://api.osv.dev/v1/vulns/CVE-2024-3094'))
+  assert.equal(results.find((item) => item.source === 'OSV')?.summary[0], '受影响软件包：1 个')
+})
+
+test('retryable statuses include rate limits and server errors', () => {
+  assert.equal(isRetryable({ response: { status: 429 } }), true)
+  assert.equal(isRetryable({ response: { status: 503 } }), true)
+  assert.equal(isRetryable({ response: { status: 401 } }), false)
+})
+
+test('HTTP client retries a rate-limited request', async () => {
+  let calls = 0
+  const adapter: AxiosAdapter = async (request) => {
+    calls++
+    if (calls === 1) return Promise.reject({ config: request, response: { status: 429, headers: {} } })
+    return response(request, { ok: true }) as any
+  }
+  const client = new RaysecHttpClient({ ...config, requestRetries: 1 }, adapter)
+  assert.deepEqual(await client.request({ url: 'https://example.invalid/test' }), { ok: true })
+  assert.equal(calls, 2)
+})
+
+test('Nmap normalizes targets and preserves mode arguments', () => {
+  assert.equal(normalizeNmapTarget('https://Example.com/path'), 'example.com')
+  assert.throws(() => normalizeNmapTarget('-sS example.com'), /不能以 - 开头/)
+  assert.throws(() => normalizeNmapTarget('999.1.1.1'), /有效的 IPv4/)
+  assert.deepEqual(buildNmapArgs('vuln', 'example.com'), ['-T4', '-Pn', '-sV', '--script', 'vuln', 'example.com'])
+  assert.deepEqual(buildNmapArgs('safe', 'example.com'), ['-T4', '-Pn', '-sV', '--script', 'safe', 'example.com'])
+})
+
+test('Nmap requires explicit risk acceptance before path lookup', async () => {
+  await assert.rejects(new NmapRunner(config).run('basic', 'example.com'), /尚未确认风险责任/)
+})
+
+test('Nmap output truncation retains a clear marker', () => {
+  const output = truncateNmapOutput('abcdefghij', 5)
+  assert.match(output, /^abcde/)
+  assert.match(output, /输出已截断/)
+})

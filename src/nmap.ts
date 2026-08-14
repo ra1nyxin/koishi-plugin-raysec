@@ -1,0 +1,144 @@
+import { execFile } from 'node:child_process'
+import { stat } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { promisify } from 'node:util'
+import type { Config } from './config'
+
+const execFileAsync = promisify(execFile)
+
+export type NmapMode =
+  | 'basic'
+  | 'quick'
+  | 'version'
+  | 'vuln'
+  | 'discover'
+  | 'safe'
+  | 'intrusive'
+  | 'dos'
+  | 'external'
+  | 'auth'
+  | 'exploit'
+  | 'malware'
+  | 'fuzzer'
+  | 'default'
+
+export interface NmapResult {
+  mode: NmapMode
+  target: string
+  command: string
+  output: string
+}
+
+function isIpv4(value: string) {
+  return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every((part) => Number(part) <= 255)
+}
+
+function isDomain(value: string) {
+  return /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i.test(value)
+}
+
+export function normalizeNmapTarget(input: string) {
+  const value = input.trim()
+  if (!value || /^-/.test(value) || /[\0\r\n\s]/.test(value)) throw new Error('目标不能为空、不能以 - 开头，也不能包含空白或换行字符。')
+  try {
+    if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) {
+      const url = new URL(value)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error()
+      if (!url.hostname) throw new Error()
+      return url.hostname
+    }
+  } catch {
+    throw new Error('URL 必须是有效的 HTTP 或 HTTPS 地址。')
+  }
+  if (isIpv4(value)) return value
+  if (/^\d+(?:\.\d+){3}$/.test(value)) throw new Error('目标必须是有效的 IPv4 地址、域名或 HTTP/HTTPS URL。')
+  if (isDomain(value)) return value.toLowerCase()
+  throw new Error('目标必须是有效的 IPv4 地址、域名或 HTTP/HTTPS URL。')
+}
+
+export function buildNmapArgs(mode: NmapMode, target: string) {
+  const common = ['-T4', '-Pn']
+  switch (mode) {
+    case 'quick': return [...common, '-F', target]
+    case 'version': return [...common, '-sV', target]
+    case 'vuln': return [...common, '-sV', '--script', 'vuln', target]
+    case 'discover': return ['-T4', '-sn', '-PE', target]
+    case 'safe':
+    case 'intrusive':
+    case 'dos':
+    case 'external':
+    case 'auth':
+    case 'exploit':
+    case 'malware':
+    case 'fuzzer':
+    case 'default': return [...common, '-sV', '--script', mode, target]
+    default: return [...common, target]
+  }
+}
+
+export function truncateNmapOutput(output: string, maxChars: number) {
+  if (output.length <= maxChars) return output
+  return `${output.slice(0, maxChars)}\n\n[!] 输出已截断，原始结果共 ${output.length} 个字符。`
+}
+
+export class NmapRunner {
+  private resolvedPath?: string
+
+  constructor(private readonly config: Config) {}
+
+  async run(mode: NmapMode, input: string, onStart?: (target: string) => Promise<void> | void): Promise<NmapResult> {
+    if (!this.config.enableNmap) throw new Error('Nmap 功能已在插件配置中关闭。')
+    if (!this.config.acceptNmapRisk) throw new Error('Nmap 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
+    if (process.platform !== 'linux') throw new Error('当前版本的 Nmap 功能仅支持 Linux 部署环境。')
+    const target = normalizeNmapTarget(input)
+    const executable = await this.resolveExecutable()
+    const args = buildNmapArgs(mode, target)
+    const command = [executable, ...args].map((item) => JSON.stringify(item)).join(' ')
+    try {
+      await onStart?.(target)
+      const result = await execFileAsync(executable, args, {
+        timeout: this.config.nmapTimeout,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+      })
+      return { mode, target, command, output: (result.stdout || result.stderr || '').trim() }
+    } catch (error: any) {
+      const detail = [error.stdout, error.stderr, error.message].filter(Boolean).join('\n').trim()
+      if (error.code === 'ENOENT') throw new Error(`找不到 Nmap 可执行文件：${executable}`)
+      if (error.killed || error.signal === 'SIGTERM') throw new Error(`Nmap 扫描超时（>${this.config.nmapTimeout}ms）。`)
+      throw new Error(`Nmap 执行失败：${detail.slice(-1800)}`)
+    }
+  }
+
+  private async resolveExecutable() {
+    if (this.resolvedPath) return this.resolvedPath
+    const configured = this.config.nmapPath.trim()
+    const candidates = configured ? [configured] : this.config.nmapDefaultPaths
+    const tried: string[] = []
+    for (const candidate of candidates) {
+      const value = candidate.trim()
+      if (!value) continue
+      const executable = await this.normalizeCandidate(value)
+      tried.push(executable)
+      try {
+        await execFileAsync(executable, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024 })
+        this.resolvedPath = executable
+        return executable
+      } catch {
+        // Try the next configured candidate.
+      }
+    }
+    const source = configured ? `自定义路径 ${configured}` : `默认路径列表：${tried.join('、') || '为空'}`
+    throw new Error(`未找到可用的 Nmap（${source}）。请安装 Nmap 或修改 nmapPath/nmapDefaultPaths。`)
+  }
+
+  private async normalizeCandidate(candidate: string) {
+    if (!isAbsolute(candidate)) return candidate
+    try {
+      if ((await stat(candidate)).isDirectory()) return join(candidate, 'nmap')
+    } catch {
+      // Let the version probe produce the final not-found message.
+    }
+    return candidate
+  }
+}

@@ -8,7 +8,6 @@ function renderHelp() {
     'raysec.url [URL] 查询 URL 信誉检测并可提交上游分析任务',
     'raysec.cve [CVE 编号] 汇总 CVE 评分影响范围及已利用漏洞标记',
     'raysec.osv [生态] [软件包] [版本] 按生态与版本查询软件包已公开安全漏洞',
-    '',
     'raysec.nmap.basic [目标] 扫描常用 TCP 端口并初步识别目标网络暴露面',
     'nmap -T4 -Pn 目标',
     'raysec.nmap.quick [目标] 使用快速端口列表初步确认目标开放服务情况',
@@ -37,7 +36,6 @@ function renderHelp() {
     'nmap -T4 -Pn -sV --script fuzzer 目标',
     'raysec.nmap.default [目标] 运行默认推荐脚本完成常用服务安全检查',
     'nmap -T4 -Pn -sV --script default 目标',
-    '',
     'raysec.help 显示本指令总览',
   ].join('\n')
 }

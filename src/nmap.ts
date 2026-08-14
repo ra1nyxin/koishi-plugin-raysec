@@ -78,7 +78,7 @@ export function buildNmapArgs(mode: NmapMode, target: string) {
 
 export function truncateNmapOutput(output: string, maxChars: number) {
   if (output.length <= maxChars) return output
-  const suffix = `\n\n[!] 输出已截断，完整结果已作为附件发送（原始输出共 ${output.length} 个字符）。`
+  const suffix = `\n[!] 输出已截断，完整结果已作为附件发送（原始输出共 ${output.length} 个字符）。`
   if (suffix.length >= maxChars) return output.slice(0, maxChars)
   return `${output.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AxiosAdapter } from 'axios'
 import type { Config } from '../src/config'
+import { formatText } from '../src/formatter'
 import { buildNmapArgs, normalizeNmapTarget, NmapRunner, truncateNmapOutput } from '../src/nmap'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
 import { classify } from '../src/services'
@@ -87,4 +88,12 @@ test('Nmap output truncation retains a clear marker', () => {
   const longOutput = truncateNmapOutput('a'.repeat(200), 100)
   assert.ok(longOutput.length <= 100)
   assert.match(longOutput, /输出已截断/)
+})
+
+test('text results do not contain decorative blank lines', () => {
+  const output = formatText({ type: 'cve', value: 'CVE-2026-46333' }, [
+    { source: 'NVD', summary: ['示例漏洞描述'] },
+    { source: 'OSV', summary: ['受影响软件包：2 个'] },
+  ])
+  assert.doesNotMatch(output, /\n\n/)
 })

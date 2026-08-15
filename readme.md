@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/koishi-plugin-raysec?style=flat-square)](https://www.npmjs.com/package/koishi-plugin-raysec)
 
-raysec 是一个跨平台的 Koishi 安全情报和 Nmap 扫描插件。Nmap 指令由当前部署机器上的可配置执行器运行，支持 Windows、macOS 和 Linux，后续可替换为远程扫描执行器。
+raysec 是一个跨平台的 Koishi 安全情报、Nmap 和 Masscan 扫描插件。扫描指令由当前部署机器上的可配置执行器运行，支持 Windows、macOS 和 Linux，后续可替换为远程扫描执行器。
 
 ## 📦 安装
 
@@ -63,7 +63,7 @@ raysec.help
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `enableQuote` | `boolean` | `true` | Bot 回复指令时引用触发消息。 |
-| `enableMarkdown` | `boolean` | `true` | 使用 Koishi 消息元素优化情报结果、帮助、状态提示、Nmap 结果和 JSON 的显示；关闭后使用纯文本和裸 JSON。 |
+| `enableMarkdown` | `boolean` | `true` | 使用 Koishi 消息元素优化情报结果、帮助、状态提示、Nmap、Masscan 结果和 JSON 的显示；关闭后使用纯文本和裸 JSON。 |
 
 ### 🔐 情报数据源
 
@@ -100,8 +100,17 @@ raysec.help
 | `redactNmapCredentials` | `boolean` | `true` | 在 `ssh-run` 回复和错误中隐藏 SSH 密码，建议保持开启。 |
 | `nmapPath` | `string` | 空字符串 | 优先尝试的 Nmap 命令、可执行文件或目录；失败后继续尝试默认候选路径。 |
 | `nmapDefaultPaths` | `string[]` | `nmap`、Scoop shim、Windows 安装路径、Linux 与 macOS 常用路径 | 依次尝试的 Nmap 命令、可执行文件或目录。 |
-| `nmapTimeout` | `number` | `1800000` | 单次扫描超时时间，单位为毫秒；默认及最大值均为 30 分钟。 |
+| `nmapTimeout` | `number` | `3600000` | 单次扫描超时时间，单位为毫秒；默认及最大值均为 60 分钟。 |
 | `nmapReplyMaxChars` | `number` | `3700` | Nmap 结果正文最大字符数；超出时截断正文并附带完整结果文件。 |
+
+### 📡 Masscan 扫描
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `acceptMasscanRisk` | `boolean` | `false` | Masscan 扫描总开关及风险确认；关闭时不注册实际扫描子指令。 |
+| `masscanPath` | `string` | 空字符串 | 优先尝试的 Masscan 命令、可执行文件或目录；失败后继续尝试默认候选路径。 |
+| `masscanDefaultPaths` | `string[]` | `masscan`、Linux、macOS 与 Windows 常用路径 | 依次尝试的 Masscan 命令、可执行文件或目录。 |
+| `masscanTimeout` | `number` | `3600000` | 单次扫描超时时间，单位为毫秒；默认及最大值均为 60 分钟。 |
 
 ## 🛰️ Nmap 指令
 
@@ -136,7 +145,7 @@ raysec.nmap.sshrun <address:port> <username:password> <command>
 
 ### 📂 路径与安装
 
-> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，仅按可编辑的 `nmapDefaultPaths` 顺序继续查找。默认列表覆盖 Linux、Linuxbrew、Android Termux、Homebrew、MacPorts、Scoop shims/current、`%SCOOP%`、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey 常用路径。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过；清空 `nmapDefaultPaths` 后不会自动补充任何平台路径。
+> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，仅按可编辑的 `nmapDefaultPaths` 顺序继续查找。默认列表覆盖 Linux、Linuxbrew、Android Termux、Homebrew、MacPorts、Scoop shims/current、`%SCOOP%`、D 盘常见 Scoop 与 Program Files 目录、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey 常用路径。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录；清空 `nmapDefaultPaths` 后不会自动补充任何平台路径。
 
 > Windows 可通过 Scoop 的 `scoop install nmap` 或 WinGet 的 `winget install --id Insecure.Nmap -e` 安装，并确保 Npcap 可用；macOS 可使用 `brew install nmap`。插件不再按操作系统拒绝执行，而是依次运行候选程序的 `nmap --version` 确认可用性。
 
@@ -163,4 +172,24 @@ raysec.nmap.sshrun <address:port> <username:password> <command>
 
 ### ⏱️ 超时与结果
 
-> `nmapTimeout` 默认和最大均为 30 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，Markdown 围栏也会计入长度。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
+> `nmapTimeout` 默认和最大均为 60 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，Markdown 围栏也会计入长度。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
+
+## 📡 Masscan 指令
+
+```text
+raysec.masscan
+raysec.masscan.basic <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.quick <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.full <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.banner <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.discover <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+```
+
+> `acceptMasscanRisk` 默认关闭。仅在部署者开启该风险确认并重载插件后，才会注册实际 `raysec.masscan.*` 扫描指令。扫描使用参数数组调用 Masscan，不经过 shell。
+
+> `basic` 扫描 TCP 1-1024；`quick` 扫描常见服务端口；`full` 扫描 TCP 1-65535；`banner` 使用 `--banners`；`discover` 使用 `--ping`。每个 `raysec.masscan.*` 指令可按需传入 `--rate`、`--wait` 和 `--reply-max-chars`；三个选项不设人为上限。未传 `--rate` 或 `--wait` 时不向 Masscan 传对应参数，由 Masscan 使用自身默认值；未传 `--reply-max-chars` 时不截断回复正文。
+
+> 插件依次探测 `masscanPath` 和 `masscanDefaultPaths`，并执行 `masscan --version` 确认可用性。默认路径覆盖常见系统路径、Scoop、D 盘常见 Scoop 与 Program Files 布局；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录。`masscanTimeout` 默认及最大为 60 分钟。使用 `--reply-max-chars` 时，输出超出指定长度会附带完整 `.txt` 文件。
+> 可通过 `NMAP_PATH` 或 `MASSCAN_PATH` 环境变量指定对应工具的命令、可执行文件或目录。环境变量优先于插件的 `nmapPath`、`masscanPath` 及默认路径列表；随后才按配置和平台候选路径执行 `--version` 探测。
+
+> Masscan 接受单 IPv4、IPv4 CIDR、域名和 HTTP/HTTPS URL。域名与 URL 会先解析为全部 IPv4 A 记录、去重后逐个扫描；IPv4 与 CIDR 不会发起 DNS 查询。无法解析出 IPv4 地址时，插件会在启动扫描前返回错误。

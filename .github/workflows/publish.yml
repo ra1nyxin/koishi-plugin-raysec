@@ -48,6 +48,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+          registry-url: https://registry.npmjs.org
 
       - name: Set up npm with trusted publishing support
         run: npm install --global npm@11.19.0
@@ -66,5 +67,24 @@ jobs:
       - name: Inspect package contents
         run: npm pack --dry-run
 
-      - name: Publish to npmjs.org
+      - name: Select npm authentication method
+        id: auth
+        env:
+          NPM_TOKEN: ${{ secrets.NPM1DAY }}
+        shell: bash
+        run: |
+          if [[ -n "$NPM_TOKEN" ]]; then
+            echo "use_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to npmjs.org with trusted publishing
+        if: steps.auth.outputs.use_token == 'false'
+        run: npm publish --provenance --access public --tag latest --registry https://registry.npmjs.org
+
+      - name: Publish to npmjs.org with token
+        if: steps.auth.outputs.use_token == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM1DAY }}
         run: npm publish --provenance --access public --tag latest --registry https://registry.npmjs.org

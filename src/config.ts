@@ -30,6 +30,12 @@ export interface Config {
   nmapDefaultPaths: string[]
   nmapTimeout: number
   nmapReplyMaxChars: number
+
+  // ===== 📡 Masscan 扫描 =====
+  acceptMasscanRisk: boolean
+  masscanPath: string
+  masscanDefaultPaths: string[]
+  masscanTimeout: number
 }
 
 export const Config: Schema<Config> = Schema.intersect([
@@ -125,30 +131,52 @@ export const Config: Schema<Config> = Schema.intersect([
       .default([
         // 🐧 Linux、BSD、Android Termux 与通用 PATH
         'nmap',
+        'nmap.exe',
+        '/bin/nmap',
         '/usr/bin/nmap',
+        '/usr/sbin/nmap',
         '/usr/local/bin/nmap',
+        '/usr/local/sbin/nmap',
         '/home/linuxbrew/.linuxbrew/bin/nmap',
         '/data/data/com.termux/files/usr/bin/nmap',
+        '/snap/bin/nmap',
+        '/run/current-system/sw/bin/nmap',
+        '/nix/var/nix/profiles/default/bin/nmap',
+        '%HOME%/.nix-profile/bin/nmap',
         // 🍎 macOS
         '/opt/homebrew/bin/nmap',
+        '/opt/homebrew/opt/nmap/bin/nmap',
         '/opt/local/bin/nmap',
+        '/usr/local/opt/nmap/bin/nmap',
+        '/Applications/Nmap.app/Contents/Resources/nmap',
         // 🪟 Windows
         '%USERPROFILE%\\scoop\\shims\\nmap.exe',
         '%USERPROFILE%\\scoop\\apps\\nmap\\current\\nmap.exe',
+        '%USERPROFILE%\\.nix-profile\\bin\\nmap.exe',
+        '%USERPROFILE%\\bin\\nmap.exe',
         '%SCOOP%\\shims\\nmap.exe',
         '%SCOOP%\\apps\\nmap\\current\\nmap.exe',
+        'D:\\scoop\\shims\\nmap.exe',
+        'D:\\scoop\\apps\\nmap\\current\\nmap.exe',
+        'D:\\SSoftwareFiles\\scoop\\shims\\nmap.exe',
+        'D:\\SSoftwareFiles\\scoop\\apps\\nmap\\current\\nmap.exe',
         '%ProgramFiles%\\Nmap\\nmap.exe',
         '%ProgramFiles(x86)%\\Nmap\\nmap.exe',
         '%ProgramW6432%\\Nmap\\nmap.exe',
+        'D:\\Program Files\\Nmap\\nmap.exe',
+        'D:\\Program Files (x86)\\Nmap\\nmap.exe',
+        '%LOCALAPPDATA%\\Programs\\Nmap\\nmap.exe',
+        '%LOCALAPPDATA%\\Nmap\\nmap.exe',
+        '%ChocolateyInstall%\\bin\\nmap.exe',
         '%ProgramData%\\chocolatey\\bin\\nmap.exe',
       ])
-      .description('📂 按顺序尝试的 Nmap 候选路径；支持 Linux、BSD、Termux、macOS、Scoop、MSI 安装目录、Chocolatey 和自定义路径，清空后不再自动补充'),
+      .description('📂 按顺序尝试的 Nmap 候选路径；支持 Linux、macOS、Windows 和自定义路径，清空后不再自动补充'),
     nmapTimeout: Schema.number()
-      .default(1800000)
+      .default(3600000)
       .min(5000)
-      .max(1800000)
+      .max(3600000)
       .step(5000)
-      .description('⏳ Nmap 单次扫描超时时间（毫秒，默认及最大为 30 分钟）'),
+      .description('⏳ Nmap 单次扫描超时时间（毫秒，默认及最大为 60 分钟）'),
     nmapReplyMaxChars: Schema.number()
       .default(3700)
       .min(1000)
@@ -156,4 +184,61 @@ export const Config: Schema<Config> = Schema.intersect([
       .step(100)
       .description('📏 Discord Nmap 结果正文最大字符数（最大 3700；超出时附带完整结果文件）'),
   }).description('🛰️ Nmap 扫描配置 ⚙️'),
+  // ===== 📡 Masscan 扫描 =====
+  Schema.object({
+    acceptMasscanRisk: Schema.boolean()
+      .default(false)
+      .description('⚠️ 默认关闭；关闭时仅注册无扫描能力的 raysec.masscan 状态入口，不注册任何 Masscan 扫描子指令。开启代表部署者已确认并接受：高速端口扫描可能对目标网络造成明显负载，机器人不进行目标授权校验、安全提醒或二次确认；所有操作风险、责任和后果由部署者及操作者自行承担'),
+    masscanPath: Schema.string()
+      .default('')
+      .description('🧭 自定义 Masscan 命令、可执行文件或目录（留空则按默认候选路径查找）'),
+    masscanDefaultPaths: Schema.array(String)
+      .role('table')
+      .default([
+        'masscan',
+        'masscan.exe',
+        '/bin/masscan',
+        '/usr/bin/masscan',
+        '/usr/sbin/masscan',
+        '/usr/local/bin/masscan',
+        '/usr/local/sbin/masscan',
+        '/home/linuxbrew/.linuxbrew/bin/masscan',
+        '/data/data/com.termux/files/usr/bin/masscan',
+        '/snap/bin/masscan',
+        '/run/current-system/sw/bin/masscan',
+        '/nix/var/nix/profiles/default/bin/masscan',
+        '%HOME%/.nix-profile/bin/masscan',
+        '/opt/homebrew/bin/masscan',
+        '/opt/homebrew/opt/masscan/bin/masscan',
+        '/opt/local/bin/masscan',
+        '/usr/local/opt/masscan/bin/masscan',
+        '%USERPROFILE%\\scoop\\shims\\masscan.exe',
+        '%USERPROFILE%\\scoop\\apps\\masscan\\current\\masscan.exe',
+        '%USERPROFILE%\\.nix-profile\\bin\\masscan.exe',
+        '%USERPROFILE%\\bin\\masscan.exe',
+        '%USERPROFILE%\\masscan\\masscan.exe',
+        '%SCOOP%\\shims\\masscan.exe',
+        '%SCOOP%\\apps\\masscan\\current\\masscan.exe',
+        'D:\\scoop\\shims\\masscan.exe',
+        'D:\\scoop\\apps\\masscan\\current\\masscan.exe',
+        'D:\\SSoftwareFiles\\scoop\\shims\\masscan.exe',
+        'D:\\SSoftwareFiles\\scoop\\apps\\masscan\\current\\masscan.exe',
+        '%ProgramFiles%\\Masscan\\masscan.exe',
+        '%ProgramFiles(x86)%\\Masscan\\masscan.exe',
+        '%ProgramW6432%\\Masscan\\masscan.exe',
+        'D:\\Program Files\\Masscan\\masscan.exe',
+        'D:\\Program Files (x86)\\Masscan\\masscan.exe',
+        '%LOCALAPPDATA%\\Programs\\Masscan\\masscan.exe',
+        '%LOCALAPPDATA%\\Masscan\\masscan.exe',
+        '%ChocolateyInstall%\\bin\\masscan.exe',
+        '%ProgramData%\\chocolatey\\bin\\masscan.exe',
+      ])
+      .description('📂 按顺序尝试的 Masscan 候选路径；支持 Linux、Termux、Snap、Nix、macOS、Homebrew、MacPorts、Scoop、Chocolatey 和自定义路径，清空后不再自动补充'),
+    masscanTimeout: Schema.number()
+      .default(3600000)
+      .min(5000)
+      .max(3600000)
+      .step(5000)
+      .description('⏳ Masscan 单次扫描超时时间（毫秒，默认及最大为 60 分钟）'),
+  }).description('📡 Masscan 扫描配置 ⚙️'),
 ])

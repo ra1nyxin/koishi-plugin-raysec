@@ -98,7 +98,7 @@ function displayMode(mode: NmapMode) {
 function renderNmapStart(mode: NmapMode, target: string, duration: string, enableMarkdown: boolean): h.Fragment {
   const label = displayMode(mode)
   if (!enableMarkdown) {
-    return h.text(`[*] Nmap ${label} 扫描已开始\n[*] 目标：${target}\n[*] 预计耗时：${duration}，最长 30 分钟。`)
+    return h.text(`[*] Nmap ${label} 扫描已开始\n[*] 目标：${target}\n[*] 预计耗时：${duration}，最长 60 分钟。`)
   }
   return [
     strong(`[*] Nmap ${label} 扫描已开始`),
@@ -108,7 +108,7 @@ function renderNmapStart(mode: NmapMode, target: string, duration: string, enabl
     h('code', {}, h.text(target)),
     h('br'),
     strong('预计耗时：'),
-    h.text(` ${duration}，最长 30 分钟。`),
+    h.text(` ${duration}，最长 60 分钟。`),
   ]
 }
 

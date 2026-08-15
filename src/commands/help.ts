@@ -9,6 +9,7 @@ const helpItems = [
   ['raysec.cve <CVE 编号>', '汇总 CVE 评分影响范围及已利用漏洞标记', 'raysec.cve CVE-2024-3094'],
   ['raysec.osv <生态> <软件包> [版本]', '按生态与版本查询软件包已公开安全漏洞', 'raysec.osv npm axios 1.10.0'],
   ['raysec.nmap', '显示 Nmap 指令总览或禁用状态', 'raysec.nmap'],
+  ['raysec.masscan', '显示 Masscan 指令总览或禁用状态', 'raysec.masscan'],
   ['raysec.help', '显示本指令总览', 'raysec.help'],
 ] as const
 

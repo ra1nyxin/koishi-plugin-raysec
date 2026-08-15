@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
-import { isAbsolute, join, win32 } from 'node:path'
+import { basename, dirname, isAbsolute, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { Config } from './config'
 
@@ -59,9 +59,10 @@ export function getNmapCandidates(
   config: Pick<Config, 'nmapPath' | 'nmapDefaultPaths'>,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const candidates = [config.nmapPath, ...config.nmapDefaultPaths]
+  const candidates = [env.NMAP_PATH, config.nmapPath, ...config.nmapDefaultPaths]
   const seen = new Set<string>()
   return candidates.flatMap((candidate) => {
+    if (!candidate) return []
     const value = expandNmapPath(candidate, env)
     if (!value) return []
     const key = process.platform === 'win32' ? value.toLowerCase() : value
@@ -232,13 +233,33 @@ export class NmapRunner {
   }
 
   private async normalizeCandidate(candidate: string) {
-    const path = process.platform === 'win32' ? win32 : { isAbsolute, join }
+    const path = process.platform === 'win32' ? win32 : { basename, dirname, isAbsolute, join }
     if (!path.isAbsolute(candidate)) return candidate
+    const executableName = process.platform === 'win32' ? 'nmap.exe' : 'nmap'
     try {
-      if ((await stat(candidate)).isDirectory()) return path.join(candidate, process.platform === 'win32' ? 'nmap.exe' : 'nmap')
+      if (!(await stat(candidate)).isDirectory()) return candidate
+    } catch {
+      // Scoop-built tools may place the executable under current/bin.
+      const binExecutable = path.join(path.dirname(candidate), 'bin', path.basename(candidate))
+      try {
+        if ((await stat(binExecutable)).isFile()) return binExecutable
+      } catch {
+        // Let the version probe produce the final not-found message.
+      }
+      return candidate
+    }
+    const directExecutable = path.join(candidate, executableName)
+    try {
+      if ((await stat(directExecutable)).isFile()) return directExecutable
+    } catch {
+      // Try a standard source-build bin subdirectory.
+    }
+    const binExecutable = path.join(candidate, 'bin', executableName)
+    try {
+      if ((await stat(binExecutable)).isFile()) return binExecutable
     } catch {
       // Let the version probe produce the final not-found message.
     }
-    return candidate
+    return directExecutable
   }
 }

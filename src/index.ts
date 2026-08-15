@@ -10,6 +10,8 @@ import { registerOsv } from './commands/osv'
 import { registerHelp } from './commands/help'
 import { NmapRunner } from './nmap'
 import { registerNmap, registerNmapRoot } from './commands/nmap'
+import { MasscanRunner } from './masscan'
+import { registerMasscan, registerMasscanRoot } from './commands/masscan'
 
 export const name = 'raysec'
 export const Config = ConfigSchema
@@ -25,4 +27,6 @@ export function apply(ctx: Context, config: ConfigType) {
   registerHelp(ctx, config)
   registerNmapRoot(ctx, config)
   if (config.acceptNmapRisk) registerNmap(ctx, new NmapRunner(config), config)
+  registerMasscanRoot(ctx, config)
+  if (config.acceptMasscanRisk) registerMasscan(ctx, new MasscanRunner(config), config)
 }

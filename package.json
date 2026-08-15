@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-raysec",
-  "description": "Cross-platform Koishi security intelligence and Nmap scanning plugin.",
-  "version": "0.0.7-beta.1+20260815",
+  "description": "Cross-platform Koishi security intelligence, Nmap, and Masscan scanning plugin.",
+  "version": "0.0.7-beta.2",
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
   "files": [

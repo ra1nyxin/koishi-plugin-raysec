@@ -4,8 +4,10 @@ import type { AxiosAdapter } from 'axios'
 import { Context, h } from 'koishi'
 import { apply } from '../src'
 import { renderHelp } from '../src/commands/help'
+import { renderMasscanOverview, renderMasscanResult } from '../src/commands/masscan'
 import { renderNmapOverview, renderNmapResult } from '../src/commands/nmap'
 import type { Config } from '../src/config'
+import { buildMasscanArgs, getMasscanCandidates, MasscanRunner, normalizeMasscanTarget, resolveMasscanTarget, truncateMasscanOutput } from '../src/masscan'
 import { codeBlock, formatJson, formatText, withQuote } from '../src/message'
 import { buildNmapArgs, buildNmapSshRunArgs, expandNmapPath, getNmapCandidates, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, replaceSensitiveNmapArgs, truncateNmapOutput } from '../src/nmap'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
@@ -32,6 +34,10 @@ const config: Config = {
   nmapDefaultPaths: ['nmap'],
   nmapTimeout: 5000,
   nmapReplyMaxChars: 12000,
+  acceptMasscanRisk: false,
+  masscanPath: '',
+  masscanDefaultPaths: ['masscan'],
+  masscanTimeout: 5000,
 }
 
 const nmapCommandNames = [
@@ -50,6 +56,14 @@ const nmapCommandNames = [
   'raysec.nmap.fuzzer',
   'raysec.nmap.default',
   'raysec.nmap.sshrun',
+] as const
+
+const masscanCommandNames = [
+  'raysec.masscan.basic',
+  'raysec.masscan.quick',
+  'raysec.masscan.full',
+  'raysec.masscan.banner',
+  'raysec.masscan.discover',
 ] as const
 
 function response(request: any, data: unknown) {
@@ -181,6 +195,126 @@ test('Nmap requires explicit risk acceptance before path lookup', async () => {
 test('Nmap does not add implicit candidates when default paths are empty', () => {
   assert.deepEqual(getNmapCandidates({ nmapPath: '', nmapDefaultPaths: [] }, {}), [])
   assert.deepEqual(getNmapCandidates({ nmapPath: '/custom/nmap', nmapDefaultPaths: [] }, {}), ['/custom/nmap'])
+})
+
+test('Masscan normalizes targets and builds mode arguments', () => {
+  assert.equal(normalizeMasscanTarget('192.168.1.1'), '192.168.1.1')
+  assert.equal(normalizeMasscanTarget('192.168.1.0/24'), '192.168.1.0/24')
+  assert.equal(normalizeMasscanTarget('https://Example.com/path'), 'example.com')
+  assert.throws(() => normalizeMasscanTarget('-p80 192.168.1.1'), /不能以 - 开头/)
+  assert.throws(() => normalizeMasscanTarget('999.1.1.1/24'), /目标必须是有效/)
+  assert.deepEqual(buildMasscanArgs('basic', '192.168.1.1', { rate: 1000, wait: 10 }), [
+    '-p', '1-1024', '--rate', '1000', '--wait', '10', '192.168.1.1',
+  ])
+  assert.deepEqual(buildMasscanArgs('banner', '192.168.1.1', { rate: 500, wait: 5 }), [
+    '-p', '1-1024', '--banners', '--rate', '500', '--wait', '5', '192.168.1.1',
+  ])
+  assert.deepEqual(buildMasscanArgs('discover', '192.168.1.0/24', { rate: 2000, wait: 0 }), [
+    '--ping', '--rate', '2000', '--wait', '0', '192.168.1.0/24',
+  ])
+  assert.deepEqual(buildMasscanArgs('basic', '192.168.1.1'), ['-p', '1-1024', '192.168.1.1'])
+  assert.deepEqual(buildMasscanArgs('basic', '192.168.1.1', { rate: 500000, wait: 3600 }), [
+    '-p', '1-1024', '--rate', '500000', '--wait', '3600', '192.168.1.1',
+  ])
+})
+
+test('Masscan resolves domain and URL targets to distinct IPv4 addresses', async () => {
+  const resolveIpv4 = async (hostname: string) => {
+    assert.equal(hostname, 'example.com')
+    return ['203.0.113.10', '203.0.113.10', '198.51.100.20']
+  }
+  assert.deepEqual(await resolveMasscanTarget('example.com', resolveIpv4), {
+    display: 'example.com',
+    addresses: ['203.0.113.10', '198.51.100.20'],
+  })
+  assert.deepEqual(await resolveMasscanTarget('https://example.com/path', resolveIpv4), {
+    display: 'example.com',
+    addresses: ['203.0.113.10', '198.51.100.20'],
+  })
+  assert.deepEqual(await resolveMasscanTarget('192.168.1.0/24', async () => {
+    throw new Error('CIDR must not resolve')
+  }), {
+    display: '192.168.1.0/24',
+    addresses: ['192.168.1.0/24'],
+  })
+  await assert.rejects(resolveMasscanTarget('example.com', async () => []), /无法将域名解析为 IPv4/)
+})
+
+test('Masscan candidates honor environment and configured path priority', () => {
+  const candidates = getMasscanCandidates({
+    masscanPath: 'D:\\Tools\\masscan.exe',
+    masscanDefaultPaths: ['masscan', '%ProgramFiles%\\Masscan\\masscan.exe', 'masscan'],
+  }, {
+    MASSCAN_PATH: 'C:\\Environment\\masscan.exe',
+    ProgramFiles: 'C:\\Program Files',
+  })
+  assert.deepEqual(candidates, [
+    'C:\\Environment\\masscan.exe',
+    'D:\\Tools\\masscan.exe',
+    'masscan',
+    'C:\\Program Files\\Masscan\\masscan.exe',
+  ])
+  assert.deepEqual(getMasscanCandidates({ masscanPath: '', masscanDefaultPaths: [] }, {}), [])
+})
+
+test('Masscan requires explicit risk acceptance before path lookup', async () => {
+  await assert.rejects(new MasscanRunner(config).run('basic', '192.168.1.1'), /尚未确认风险责任/)
+})
+
+test('Masscan root remains registered while scan commands follow risk acceptance', () => {
+  const disabled = new Context()
+  apply(disabled, config)
+  assert.ok(disabled.$commander.get('raysec.masscan'))
+  for (const name of masscanCommandNames) assert.equal(disabled.$commander.get(name), undefined)
+
+  const enabled = new Context()
+  apply(enabled, { ...config, acceptMasscanRisk: true })
+  assert.ok(enabled.$commander.get('raysec.masscan'))
+  for (const name of masscanCommandNames) assert.ok(enabled.$commander.get(name), `${name} should be registered`)
+})
+
+test('Masscan commands parse per-run rate, wait, and reply limits without schema caps', () => {
+  const ctx = new Context()
+  apply(ctx, { ...config, acceptMasscanRisk: true })
+  const parsed = ctx.$commander.get('raysec.masscan.basic')!.parse(
+    '192.168.1.1 --rate 500000 --wait 3600 --reply-max-chars 1000000',
+  )
+  assert.deepEqual(parsed.args, ['192.168.1.1'])
+  assert.deepEqual(parsed.options, { rate: 500000, wait: 3600, replyMaxChars: 1000000 })
+
+  const domain = ctx.$commander.get('raysec.masscan.full')!.parse(
+    'laoke.vincentzyu233.cn --rate 100 --wait 1',
+  )
+  assert.deepEqual(domain.args, ['laoke.vincentzyu233.cn'])
+  assert.deepEqual(domain.options, { rate: 100, wait: 1 })
+})
+
+test('Masscan root output and Markdown results follow display settings', () => {
+  const disabled = fragmentText(renderMasscanOverview(false))
+  assert.match(disabled, /Masscan 指令已禁用/)
+  assert.match(disabled, /acceptMasscanRisk/)
+  assert.doesNotMatch(disabled, /raysec\.masscan\.basic/)
+
+  const enabled = fragmentText(renderMasscanOverview(true))
+  assert.match(enabled, /raysec\.masscan\.basic/)
+  assert.match(enabled, /> masscan -p 1-1024/)
+
+  const rendered = renderMasscanResult({
+    mode: 'full',
+    target: '192.168.1.0/24',
+    command: '"masscan" "-p" "1-65535" "192.168.1.0/24"',
+    output: 'Discovered open port 80/tcp\n' + 'a'.repeat(2000),
+  }, 1000, true)
+  assert.equal(rendered.truncated, true)
+  assert.match(fragmentText(rendered.reply), /输出已截断/)
+  assert.equal(findElements(rendered.reply, 'code-block').some((element) => element.attrs.language === 'log'), true)
+})
+
+test('Masscan output truncation retains a clear marker', () => {
+  assert.equal(truncateMasscanOutput('abcdefghij', 5), 'abcde')
+  const output = truncateMasscanOutput('a'.repeat(200), 100)
+  assert.ok(output.length <= 100)
+  assert.match(output, /输出已截断/)
 })
 
 test('Nmap credential redaction replaces only the sensitive script argument', () => {

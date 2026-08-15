@@ -4,7 +4,7 @@
 
 raysec 是一个跨平台的 Koishi 安全情报、Nmap 和 Masscan 扫描插件。扫描指令由当前部署机器上的可配置执行器运行，支持 Windows、macOS 和 Linux，后续可替换为远程扫描执行器。
 
-## 📦 安装
+## 📦 安装与开发
 
 直接安装 npm 上发布的版本，可选择 npm 或 Yarn：
 
@@ -25,11 +25,24 @@ yarn add koishi-plugin-raysec
 # 进入 Koishi 项目根目录
 cd ~/koishi/koishi-app
 
-# 克隆插件源码并启动开发模式
+# 克隆插件源码
 git clone https://github.com/ra1nyxin/koishi-plugin-raysec.git external/raysec
+
+# 使用 npm 或 Yarn，二选一
 npm install
 npm run dev
+yarn install
+yarn dev
 ```
+
+## 🚀 快速开始
+
+1. `virustotalKey` 和 `nvdKey` 均为可选配置，API Key 只从插件配置读取，不会从聊天消息读取。不填写密钥仍可使用无需密钥的数据源；填写后可启用对应情报源或提高请求配额。
+2. `proxyMode` 可选择 `config`、`environment` 或 `none`：`config` 使用插件配置的 `proxyUrl`，`environment` 读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 等环境变量，`none` 不使用代理。默认使用 `none`；选择 `config` 时必须填写 `proxyUrl`。
+3. 需要使用 Nmap 时，部署者必须开启 `acceptNmapRisk`。该配置默认关闭；关闭时只注册 `raysec.nmap` 状态入口，开启并重载插件后才会注册实际扫描子指令。开启代表部署者已确认并接受扫描风险、责任和后果。
+4. 需要使用 Masscan 时，部署者必须开启 `acceptMasscanRisk`。该配置默认关闭；关闭时只注册 `raysec.masscan` 状态入口，开启并重载插件后才会注册实际扫描子指令。开启代表部署者已确认并接受高速扫描风险、责任和后果。
+
+> 想了解更多信息，可以继续阅读下方文档或查看项目源代码。
 
 ## 🧭 当前指令
 
@@ -41,20 +54,207 @@ raysec.url <url> [--analyze] [--json]
 raysec.hash <hash> [--json]
 raysec.cve <CVE-ID> [--json]
 raysec.osv <ecosystem> <package> [version] [--json]
+raysec.nmap
+raysec.masscan
 raysec.help
 ```
 
-> `--json` 可缩写为 `-j`，用于返回结构化 JSON；`raysec.url` 的 `--analyze` 用于向上游提交 URL 分析任务，需先在插件配置中开启 `enableUrlAnalyze`。
+> `--json` 可缩写为 `-j`，用于返回结构化 JSON。
+
+> `raysec.url` 的 `--analyze` 用于向上游提交 URL 分析任务，需先在插件配置中开启 `enableUrlAnalyze`。
 
 插件通过子指令请求对应数据源，单个数据源失败不会影响其它结果，并会明确显示失败来源。外部 API 支持超时、429/5xx 退避重试，以及 HTTP、HTTPS、SOCKS 代理。
 
-## 🚀 快速开始配置
+## 🛰️ Nmap 指令
 
-`virustotalKey` 和 `nvdKey` 均为可选配置，API Key 只从插件配置读取，不会从聊天消息读取。不填写密钥仍可使用无需密钥的数据源；填写后可启用对应情报源或提高请求配额。
+```text
+raysec.nmap
+raysec.nmap.basic <target>
+raysec.nmap.quick <target>
+raysec.nmap.version <target>
+raysec.nmap.vuln <target>
+raysec.nmap.discover <target>
+raysec.nmap.safe <target>
+raysec.nmap.intrusive <target>
+raysec.nmap.dos <target>
+raysec.nmap.external <target>
+raysec.nmap.auth <target>
+raysec.nmap.exploit <target>
+raysec.nmap.malware <target>
+raysec.nmap.fuzzer <target>
+raysec.nmap.default <target>
+raysec.nmap.sshrun <address:port> <username:password> <command>
+```
 
-`proxyMode` 可选择 `config`、`environment` 或 `none`：`config` 使用插件配置的 `proxyUrl`，`environment` 读取 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 等环境变量，`none` 不使用代理。默认使用 `none`；选择 `config` 时必须填写 `proxyUrl`。
+### ⚠️ 风险确认与指令注册
 
-需要使用 Nmap 时，部署者必须开启 `acceptNmapRisk`。该配置默认关闭；关闭时只注册 `raysec.nmap` 状态入口，开启并重载插件后才会注册实际扫描子指令。开启代表部署者已确认并接受扫描风险、责任和后果。
+> `raysec.nmap` 始终注册，用于显示 Nmap 禁用状态或完整子指令帮助。`acceptNmapRisk` 默认关闭；关闭时不注册任何实际扫描子指令，开启并重载插件后才注册全部 `raysec.nmap.*` 扫描指令。勾选代表部署者确认：机器人不进行目标授权校验、安全提醒或二次确认，扫描风险、责任和后果由部署者及操作者自行承担。
+
+### 🔍 扫描方式
+
+> 默认端口扫描使用 `-T4 -Pn`；`vuln` 使用 `-sV --script vuln`，`discover` 使用 `-T4 -sn -PE`。`safe`、`intrusive`、`dos`、`external`、`auth`、`exploit`、`malware`、`fuzzer`、`default` 分类统一使用 `-T4 -Pn -sV --script <category>`。目标 URL 会自动提取 hostname。插件通过参数数组调用 Nmap，不经过 shell。
+
+> `raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。`redactNmapCredentials` 默认开启，会在聊天回复和错误详情中隐藏 SSH 密码；关闭可能导致密码泄露到群聊或私聊。
+
+### 📂 路径与安装
+
+> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，仅按可编辑的 `nmapDefaultPaths` 顺序继续查找。默认列表覆盖 Linux、Linuxbrew、Android Termux、Homebrew、MacPorts、Scoop shims/current、`%SCOOP%`、D 盘常见 Scoop 与 Program Files 目录、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey 常用路径。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录；清空 `nmapDefaultPaths` 后不会自动补充任何平台路径。
+
+> 插件不按操作系统拒绝执行，而是依次运行候选程序的 `nmap --version` 确认可用性。
+
+#### 🪟 Windows
+
+> Scoop：
+>
+> ```powershell
+> scoop install nmap
+> ```
+
+> WinGet：
+>
+> ```powershell
+> winget install --id Insecure.Nmap -e
+> ```
+
+> Windows 安装完成后应确保 Npcap 驱动可用。
+
+#### 🐧 Linux
+
+> Debian / Ubuntu 系发行版：
+>
+> ```bash
+> sudo apt update
+> sudo apt install nmap
+> ```
+
+> Fedora / RHEL 系发行版：
+>
+> ```bash
+> sudo dnf install nmap
+> ```
+
+> Arch Linux 系发行版：
+>
+> ```bash
+> sudo pacman -Syu nmap
+> ```
+
+> Alpine Linux：
+>
+> ```bash
+> sudo apk add nmap
+> ```
+
+> Android Termux：
+>
+> ```bash
+> pkg update
+> pkg install nmap
+> ```
+
+#### 🍎 macOS
+
+> Homebrew：
+>
+> ```bash
+> brew install nmap
+> ```
+
+> MacPorts：
+>
+> ```bash
+> sudo port install nmap
+> ```
+
+### ⏱️ 超时与结果
+
+> `nmapTimeout` 默认和最大均为 60 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，Markdown 围栏也会计入长度。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
+
+## 📡 Masscan 指令
+
+```text
+raysec.masscan
+raysec.masscan.basic <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.quick <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.full <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.banner <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+raysec.masscan.discover <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
+```
+
+> `acceptMasscanRisk` 默认关闭。仅在部署者开启该风险确认并重载插件后，才会注册实际 `raysec.masscan.*` 扫描指令。扫描使用参数数组调用 Masscan，不经过 shell。
+
+> `basic` 扫描 TCP 1-1024；`quick` 扫描常见服务端口；`full` 扫描 TCP 1-65535；`banner` 使用 `--banners`；`discover` 使用 `--ping`。每个 `raysec.masscan.*` 指令可按需传入 `--rate`、`--wait` 和 `--reply-max-chars`；三个选项不设人为上限。未传 `--rate` 或 `--wait` 时不向 Masscan 传对应参数，由 Masscan 使用自身默认值；未传 `--reply-max-chars` 时不截断回复正文。
+
+### 📂 路径与安装
+
+> 插件依次探测 `masscanPath` 和 `masscanDefaultPaths`。探测时先执行不会发起扫描的 `masscan --echo` 并检查配置输出，必要时再通过 `masscan --version` 的版本特征兼容返回非零退出码的实现。默认路径覆盖常见系统路径、Scoop、D 盘常见 Scoop 与 Program Files 布局；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录。
+
+#### 🪟 Windows
+
+> 推荐使用专用 Scoop bucket 安装可复现的 Windows x64 构建：
+>
+> ```powershell
+> scoop bucket add masscan-windows https://github.com/VincentZyu233/masscan-windows-builds
+> scoop install masscan-windows/masscan
+> ```
+
+> 也可以使用 Scoop 安装构建工具后，从 Masscan 官方 `1.3.2` 源码编译：
+>
+> ```powershell
+> scoop install git gcc make
+> git clone --branch 1.3.2 --depth 1 https://github.com/robertdavidgraham/masscan.git
+> cd masscan
+> make
+> ```
+
+> Windows 运行 Masscan 需要预先安装并启用 [Npcap](https://npcap.com/)。专用 Scoop 包不捆绑或重新分发 Npcap。
+
+#### 🐧 Linux
+
+> Debian / Ubuntu 系发行版：
+>
+> ```bash
+> sudo apt update
+> sudo apt install masscan
+> ```
+
+> Fedora / RHEL 系发行版：
+>
+> ```bash
+> sudo dnf install masscan
+> ```
+
+> Arch Linux 系发行版：
+>
+> ```bash
+> sudo pacman -Syu masscan
+> ```
+
+> Alpine Linux：
+>
+> ```bash
+> sudo apk add masscan
+> ```
+
+#### 🍎 macOS
+
+> Homebrew：
+>
+> ```bash
+> brew install masscan
+> ```
+
+> MacPorts：
+>
+> ```bash
+> sudo port install masscan
+> ```
+
+### 🎯 目标与结果
+
+> `masscanTimeout` 默认及最大为 60 分钟。使用 `--reply-max-chars` 时，输出超出指定长度会附带完整 `.txt` 文件。
+
+> Masscan 仅接受单个 IPv4 或 IPv4 CIDR，不解析域名、URL 或 IPv6。目标格式无效时，插件会在探测可执行文件或启动扫描前直接返回错误。
 
 ## ⚙️ 完整配置
 
@@ -111,85 +311,3 @@ raysec.help
 | `masscanPath` | `string` | 空字符串 | 优先尝试的 Masscan 命令、可执行文件或目录；失败后继续尝试默认候选路径。 |
 | `masscanDefaultPaths` | `string[]` | `masscan`、Linux、macOS 与 Windows 常用路径 | 依次尝试的 Masscan 命令、可执行文件或目录。 |
 | `masscanTimeout` | `number` | `3600000` | 单次扫描超时时间，单位为毫秒；默认及最大值均为 60 分钟。 |
-
-## 🛰️ Nmap 指令
-
-```text
-raysec.nmap
-raysec.nmap.basic <target>
-raysec.nmap.quick <target>
-raysec.nmap.version <target>
-raysec.nmap.vuln <target>
-raysec.nmap.discover <target>
-raysec.nmap.safe <target>
-raysec.nmap.intrusive <target>
-raysec.nmap.dos <target>
-raysec.nmap.external <target>
-raysec.nmap.auth <target>
-raysec.nmap.exploit <target>
-raysec.nmap.malware <target>
-raysec.nmap.fuzzer <target>
-raysec.nmap.default <target>
-raysec.nmap.sshrun <address:port> <username:password> <command>
-```
-
-### ⚠️ 风险确认与指令注册
-
-> `raysec.nmap` 始终注册，用于显示 Nmap 禁用状态或完整子指令帮助。`acceptNmapRisk` 默认关闭；关闭时不注册任何实际扫描子指令，开启并重载插件后才注册全部 `raysec.nmap.*` 扫描指令。勾选代表部署者确认：机器人不进行目标授权校验、安全提醒或二次确认，扫描风险、责任和后果由部署者及操作者自行承担。
-
-### 🔍 扫描方式
-
-> 默认端口扫描使用 `-T4 -Pn`；`vuln` 使用 `-sV --script vuln`，`discover` 使用 `-T4 -sn -PE`。`safe`、`intrusive`、`dos`、`external`、`auth`、`exploit`、`malware`、`fuzzer`、`default` 分类统一使用 `-T4 -Pn -sV --script <category>`。目标 URL 会自动提取 hostname。插件通过参数数组调用 Nmap，不经过 shell。
-
-> `raysec.nmap.sshrun 11.22.33.44:1234 user:password ls -lah` 使用 `-sV -p 1234 --script=ssh-run` 调用 Nmap NSE，通过 SSH 在目标服务上执行指定命令。账户、密码和命令会作为脚本参数传递，不经过本机 shell。`redactNmapCredentials` 默认开启，会在聊天回复和错误详情中隐藏 SSH 密码；关闭可能导致密码泄露到群聊或私聊。
-
-### 📂 路径与安装
-
-> Nmap 路径配置：`nmapPath` 填写自定义命令、可执行文件或目录，会优先尝试；留空或自定义路径失败时，仅按可编辑的 `nmapDefaultPaths` 顺序继续查找。默认列表覆盖 Linux、Linuxbrew、Android Termux、Homebrew、MacPorts、Scoop shims/current、`%SCOOP%`、D 盘常见 Scoop 与 Program Files 目录、Program Files、Program Files (x86)、ProgramW6432 与 Chocolatey 常用路径。Windows 环境变量占位符会在查找前展开，无法展开的候选会被跳过；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录；清空 `nmapDefaultPaths` 后不会自动补充任何平台路径。
-
-> Windows 可通过 Scoop 的 `scoop install nmap` 或 WinGet 的 `winget install --id Insecure.Nmap -e` 安装，并确保 Npcap 可用；macOS 可使用 `brew install nmap`。插件不再按操作系统拒绝执行，而是依次运行候选程序的 `nmap --version` 确认可用性。
-
-> Linux 和 Android Termux 可使用对应的包管理器安装 Nmap：
->
-> ```bash
-> # Debian / Ubuntu
-> sudo apt update
-> sudo apt install nmap
->
-> # Fedora / RHEL 系发行版
-> sudo dnf install nmap
->
-> # Arch Linux / Manjaro
-> sudo pacman -S nmap
->
-> # Alpine Linux
-> sudo apk add nmap
->
-> # Android Termux
-> pkg update
-> pkg install nmap
-> ```
-
-### ⏱️ 超时与结果
-
-> `nmapTimeout` 默认和最大均为 60 分钟。命令启动时会先发送预计耗时提示；`nmapReplyMaxChars` 最大为 3700，Markdown 围栏也会计入长度。结果超出此上限时，正文会截断并同时附带完整的 `.txt` 扫描结果文件。
-
-## 📡 Masscan 指令
-
-```text
-raysec.masscan
-raysec.masscan.basic <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
-raysec.masscan.quick <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
-raysec.masscan.full <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
-raysec.masscan.banner <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
-raysec.masscan.discover <target> [--rate <packets-per-second>] [--wait <seconds>] [--reply-max-chars <chars>]
-```
-
-> `acceptMasscanRisk` 默认关闭。仅在部署者开启该风险确认并重载插件后，才会注册实际 `raysec.masscan.*` 扫描指令。扫描使用参数数组调用 Masscan，不经过 shell。
-
-> `basic` 扫描 TCP 1-1024；`quick` 扫描常见服务端口；`full` 扫描 TCP 1-65535；`banner` 使用 `--banners`；`discover` 使用 `--ping`。每个 `raysec.masscan.*` 指令可按需传入 `--rate`、`--wait` 和 `--reply-max-chars`；三个选项不设人为上限。未传 `--rate` 或 `--wait` 时不向 Masscan 传对应参数，由 Masscan 使用自身默认值；未传 `--reply-max-chars` 时不截断回复正文。
-
-> 插件依次探测 `masscanPath` 和 `masscanDefaultPaths`，并执行 `masscan --version` 确认可用性。默认路径覆盖常见系统路径、Scoop、D 盘常见 Scoop 与 Program Files 布局；候选为目录或 Scoop 的 `current` 目录时，会同时检查目录根部和 `bin` 子目录。`masscanTimeout` 默认及最大为 60 分钟。使用 `--reply-max-chars` 时，输出超出指定长度会附带完整 `.txt` 文件。
-> 可通过 `NMAP_PATH` 或 `MASSCAN_PATH` 环境变量指定对应工具的命令、可执行文件或目录。环境变量优先于插件的 `nmapPath`、`masscanPath` 及默认路径列表；随后才按配置和平台候选路径执行 `--version` 探测。
-
-> Masscan 接受单 IPv4、IPv4 CIDR、域名和 HTTP/HTTPS URL。域名与 URL 会先解析为全部 IPv4 A 记录、去重后逐个扫描；IPv4 与 CIDR 不会发起 DNS 查询。无法解析出 IPv4 地址时，插件会在启动扫描前返回错误。

@@ -1,7 +1,7 @@
 import { h, type Context } from 'koishi'
 import type { Config } from '../config'
 import { withQuote, type ReplyConfig } from '../message'
-import { NmapRunner, truncateNmapOutput, type NmapMode, type NmapResult } from '../nmap'
+import { NmapRunner, truncateNmapOutput, type NmapMode, type NmapResult } from '../cli/nmap'
 
 type NmapCommandConfig = ReplyConfig & Pick<Config, 'nmapReplyMaxChars'>
 type NmapRootConfig = ReplyConfig & Pick<Config, 'acceptNmapRisk'>

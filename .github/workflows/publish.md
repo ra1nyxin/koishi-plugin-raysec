@@ -1,20 +1,73 @@
 # 📦 Raysec npm 自动发布说明
 
-本项目通过 GitHub Actions 和 npm Trusted Publishing 发布非 scoped 包 `koishi-plugin-raysec`。工作流不保存长期 npm Token，也不发布到 GitHub Packages。
+本项目通过 GitHub Actions 发布非 scoped 包 `koishi-plugin-raysec`，默认推荐使用 npm Trusted Publishing。工作流也支持存储在 GitHub Actions Secret 中的 `NPM_TOKEN` 作为兼容方案，但不发布到 GitHub Packages。
 
 ## 🔐 配置 npm Trusted Publisher
 
 `koishi-plugin-raysec` 当前的 npm 维护者需要登录 npm 网站，进入该包的 Trusted Publisher 设置并添加 GitHub Actions 发布者。
 
+![npm Trusted Publisher 与 Publishing access 设置页面](../../docs/images/ci/npm里面的githubci设置捏.png)
+
+### 🧩 Trusted Publisher 字段
+
 | 配置项 | 填写内容 |
 |---|---|
 | Provider | GitHub Actions |
-| Owner | `ra1nyxin` |
+| Organization or user | `ra1nyxin` |
 | Repository | `koishi-plugin-raysec` |
 | Workflow filename | `publish.yml` |
 | Environment | 留空 |
+| Allowed actions | 只勾选 `Allow npm publish` |
+
+按截图从上到下完成以下设置：
+
+1. `Publisher` 选择 `GitHub Actions`。
+2. `Organization or user` 只填写 GitHub 用户名 `ra1nyxin`，不要填写仓库 URL。
+3. `Repository` 只填写仓库名 `koishi-plugin-raysec`，不要填写 `ra1nyxin/` 前缀或 `.git` 后缀。
+4. `Workflow filename` 填写 `publish.yml`。这里只接受文件名，不要填写 `.github/workflows/publish.yml` 完整路径。
+5. `Environment name` 留空，因为当前工作流没有声明 GitHub Environment。如果以后给 `publish` job 增加 `environment`，这里必须同步填写完全相同的环境名。
+6. `Allowed actions` 勾选 `Allow npm publish`，不要勾选 `Allow npm stage publish`；当前工作流执行的是正式 `npm publish`，没有使用 staged publishing。
+7. 点击 `Set up connection` 保存 Trusted Publisher。保存后应返回包设置页，并能看到刚创建的 GitHub Actions 发布者。
+
+### 🛡️ Publishing access 选项
+
+截图下方的 `Publishing access` 控制 token 发布所需的额外认证，不会阻止已经正确配置的 OIDC Trusted Publisher：
+
+- 只使用 Trusted Publishing，并确定不保留 `NPM_TOKEN` 备用方案时，选择 `Require two-factor authentication and disallow bypass 2fa tokens (recommended)`，安全性最高。
+- 需要保留本文档下方的 `NPM_TOKEN` 备用方案时，选择 `Require two-factor authentication or a granular access token with bypass 2fa enabled`。对应的 granular token 必须启用 bypass 2FA，否则 CI 无法完成无人值守发布。
+
+修改 `Publishing access` 后还要点击页面下方的 `Update Package Settings`。它与上方的 `Set up connection` 是两个独立按钮，必须分别保存。
 
 配置完成后，GitHub Actions 将通过 OIDC 获取一次性发布凭据。仓库不需要创建 `NPM_TOKEN` Secret，也不要把 npm Token 写入代码、日志或工作流。
+
+## 🔑 备选：使用 npm Token 发布
+
+如果 npm Trusted Publishing 暂时不可用，也可以由 `ra1nyxin` 创建仅用于 CI 发布的 npm Granular Access Token，并将其保存为上游仓库的 GitHub Actions Secret `NPM_TOKEN`。长期 token 存在泄露、过期和轮换成本，因此此方案只作为备选，条件允许时仍应优先使用 Trusted Publishing。
+
+### 👤 由 ra1nyxin 创建 token
+
+1. `ra1nyxin` 登录 npm 网站，在 Access Tokens 页面创建 Granular Access Token。
+2. token 只授予 `koishi-plugin-raysec` 所需的读取和发布权限，不授予其他包或组织权限。
+3. 有效期选择满足维护需求的最短期限；如果 npm 要求 CI 发布绕过交互式 2FA，应只为这个最小权限 token 启用对应选项。
+4. token 只会在创建时完整显示一次，不要写入 Issue、PR、提交、普通聊天消息或本文档。
+
+最安全的方式是由 `ra1nyxin` 自己在已登录 GitHub CLI 的可信设备上执行：
+
+```bash
+gh secret set NPM_TOKEN --repo ra1nyxin/koishi-plugin-raysec
+```
+
+命令提示输入 secret 时再粘贴 token，输入内容不会回显。不要使用 `--body "实际 token"`，否则 token 可能进入终端历史。
+
+如果必须由协作者代为设置，应通过双方认可的端到端加密一次性渠道交接 token。协作者随后执行同一条 `gh secret set` 命令，并在设置完成后立即删除临时副本和聊天记录；不要要求 `ra1nyxin` 提供 npm 密码或 2FA 验证码。
+
+使用以下命令只能确认 Secret 名称已经存在，GitHub 不会返回 secret 的值：
+
+```bash
+gh secret list --repo ra1nyxin/koishi-plugin-raysec
+```
+
+工作流检测到 `NPM_TOKEN` 后会使用 token 发布；未检测到时会继续使用 Trusted Publishing。token 到期、撤销或疑似泄露时，应由 `ra1nyxin` 在 npm 立即撤销旧 token，创建新 token 后重新运行 `gh secret set` 完成轮换。
 
 ## 🤝 与 ra1nyxin 的协作流程
 
@@ -25,8 +78,8 @@
 1. 协作者通过 PR 将 `publish.yml`、独立构建配置和本文档合并到上游 `master`。
 2. 首次合并不要在 HEAD 提交消息中加入发布关键词，避免 Trusted Publisher 尚未配置时误触发失败的发布。
 3. 合并完成后，协作者把上游仓库地址、工作流文件名和本文档链接发送给 `ra1nyxin`。
-4. `ra1nyxin` 按上一节表格在 npm 网站为 `koishi-plugin-raysec` 添加 Trusted Publisher。
-5. `ra1nyxin` 只需回复配置已经完成，不需要发送 npm 密码、2FA 验证码或任何 Token。
+4. `ra1nyxin` 优先按上一节表格在 npm 网站为 `koishi-plugin-raysec` 添加 Trusted Publisher；暂时无法使用时，可按备选章节配置 `NPM_TOKEN`。
+5. 使用 Trusted Publishing 时，`ra1nyxin` 只需回复配置已经完成，不需要发送 npm 密码、2FA 验证码或任何 Token。
 
 可以直接向 `ra1nyxin` 发送以下确认信息：
 
@@ -37,6 +90,7 @@ Owner: ra1nyxin
 Repository: koishi-plugin-raysec
 Workflow filename: publish.yml
 Environment: 留空
+Allowed actions: 只勾选 Allow npm publish
 完成后请回复确认，不需要提供 npm Token、密码或 2FA 验证码。
 ```
 
@@ -137,7 +191,7 @@ readme.md
 
 - 所有版本，包括 `alpha`、`beta` 和 `rc`，都会使用 `latest` 标签发布。
 - 任何能够让提交进入上游 `master` 的协作者都能通过关键词触发发布，应启用分支保护和 PR 审核。
-- 不要在 GitHub Secrets 中添加无必要的长期 npm Token。
+- 不要在 GitHub Secrets 中添加无必要的长期 npm Token；使用 token 方案时必须限制包权限、设置有效期并安排轮换。
 - 不要尝试重复发布已有版本，也不要在发布后重写同一版本的源码。
 - Trusted Publisher 会校验仓库、工作流文件和 GitHub 身份，修改工作流文件名后必须同步更新 npm 设置。
 
@@ -150,6 +204,10 @@ readme.md
 ### 🔑 npm 拒绝 OIDC 发布
 
 确认 npm Trusted Publisher 中的 Owner、Repository 和 Workflow filename 与上表完全一致，并确认发布任务拥有 `id-token: write` 权限。
+
+### 🔒 npm Token 发布失败
+
+确认上游仓库存在名为 `NPM_TOKEN` 的 Actions Secret，并检查 token 是否过期、是否已被撤销，以及是否具有 `koishi-plugin-raysec` 的发布权限。不要在日志中打印 token；需要更换时直接使用 `gh secret set NPM_TOKEN --repo ra1nyxin/koishi-plugin-raysec` 覆盖旧值。
 
 ### ♻️ npm 提示版本已存在
 

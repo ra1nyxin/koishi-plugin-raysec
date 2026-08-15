@@ -7,9 +7,10 @@ import { renderHelp } from '../src/commands/help'
 import { renderMasscanOverview, renderMasscanResult } from '../src/commands/masscan'
 import { renderNmapOverview, renderNmapResult } from '../src/commands/nmap'
 import type { Config } from '../src/config'
-import { buildMasscanArgs, getMasscanCandidates, MasscanRunner, normalizeMasscanTarget, resolveMasscanTarget, truncateMasscanOutput } from '../src/masscan'
+import { buildMasscanArgs, getMasscanCandidates, isMasscanEchoOutput, isMasscanVersionOutput, MasscanRunner, normalizeMasscanTarget, probeMasscanExecutable, truncateMasscanOutput, type MasscanProbeExecutor } from '../src/cli/masscan'
 import { codeBlock, formatJson, formatText, withQuote } from '../src/message'
-import { buildNmapArgs, buildNmapSshRunArgs, expandNmapPath, getNmapCandidates, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, replaceSensitiveNmapArgs, truncateNmapOutput } from '../src/nmap'
+import { buildNmapArgs, buildNmapSshRunArgs, getNmapCandidates, normalizeNmapTarget, NmapRunner, parseSshRunCredentials, parseSshRunTarget, replaceSensitiveNmapArgs, truncateNmapOutput } from '../src/cli/nmap'
+import { expandExecutablePath } from '../src/cli/path'
 import { isRetryable, Providers, RaysecHttpClient } from '../src/providers'
 import { classify } from '../src/services'
 
@@ -146,7 +147,7 @@ test('Nmap normalizes targets and preserves mode arguments', () => {
 
 test('Nmap expands Windows environment variables in executable paths', () => {
   assert.equal(
-    expandNmapPath('%USERPROFILE%\\scoop\\shims\\nmap.exe', { USERPROFILE: 'C:\\Users\\raysec' }),
+    expandExecutablePath('%USERPROFILE%\\scoop\\shims\\nmap.exe', { USERPROFILE: 'C:\\Users\\raysec' }),
     'C:\\Users\\raysec\\scoop\\shims\\nmap.exe',
   )
 })
@@ -155,7 +156,7 @@ test('Nmap tries the custom path before default candidates', () => {
   assert.deepEqual(getNmapCandidates({
     nmapPath: 'C:\\custom\\nmap.exe',
     nmapDefaultPaths: ['nmap', 'C:\\fallback\\nmap.exe'],
-  }, {}), ['C:\\custom\\nmap.exe', 'nmap', 'C:\\fallback\\nmap.exe'])
+  }, { NMAP_PATH: 'D:\\ignored\\nmap.exe' }), ['C:\\custom\\nmap.exe', 'nmap', 'C:\\fallback\\nmap.exe'])
 })
 
 test('Nmap ssh-run parses credentials and builds script arguments', () => {
@@ -179,8 +180,8 @@ test('Nmap candidates expand configured paths and skip unresolved variables', ()
     USERPROFILE: 'C:\\Users\\ray',
     ProgramFiles: 'C:\\Program Files',
   }
-  assert.equal(expandNmapPath('%ProgramFiles%\\Nmap\\nmap.exe', env), 'C:\\Program Files\\Nmap\\nmap.exe')
-  assert.equal(expandNmapPath('%UNKNOWN%\\nmap.exe', env), undefined)
+  assert.equal(expandExecutablePath('%ProgramFiles%\\Nmap\\nmap.exe', env), 'C:\\Program Files\\Nmap\\nmap.exe')
+  assert.equal(expandExecutablePath('%UNKNOWN%\\nmap.exe', env), undefined)
   const candidates = getNmapCandidates({
     nmapPath: 'D:\\Tools\\nmap.exe',
     nmapDefaultPaths: ['nmap', '%ProgramFiles%\\Nmap\\nmap.exe', '%UNKNOWN%\\nmap.exe', 'nmap'],
@@ -199,10 +200,22 @@ test('Nmap does not add implicit candidates when default paths are empty', () =>
 
 test('Masscan normalizes targets and builds mode arguments', () => {
   assert.equal(normalizeMasscanTarget('192.168.1.1'), '192.168.1.1')
+  assert.equal(normalizeMasscanTarget('0.0.0.0'), '0.0.0.0')
+  assert.equal(normalizeMasscanTarget('255.255.255.255'), '255.255.255.255')
+  assert.equal(normalizeMasscanTarget('10.0.0.0/0'), '10.0.0.0/0')
   assert.equal(normalizeMasscanTarget('192.168.1.0/24'), '192.168.1.0/24')
-  assert.equal(normalizeMasscanTarget('https://Example.com/path'), 'example.com')
+  assert.equal(normalizeMasscanTarget('192.168.1.1/32'), '192.168.1.1/32')
   assert.throws(() => normalizeMasscanTarget('-p80 192.168.1.1'), /不能以 - 开头/)
-  assert.throws(() => normalizeMasscanTarget('999.1.1.1/24'), /目标必须是有效/)
+  for (const target of [
+    '999.1.1.1',
+    '192.168.1.01',
+    '192.168.1.1/01',
+    '192.168.1.1/33',
+    '192.168.1.1/24.5',
+    '2001:db8::1',
+    'example.com',
+    'https://example.com/path',
+  ]) assert.throws(() => normalizeMasscanTarget(target), /有效的 IPv4 地址或 IPv4 CIDR/, target)
   assert.deepEqual(buildMasscanArgs('basic', '192.168.1.1', { rate: 1000, wait: 10 }), [
     '-p', '1-1024', '--rate', '1000', '--wait', '10', '192.168.1.1',
   ])
@@ -218,29 +231,7 @@ test('Masscan normalizes targets and builds mode arguments', () => {
   ])
 })
 
-test('Masscan resolves domain and URL targets to distinct IPv4 addresses', async () => {
-  const resolveIpv4 = async (hostname: string) => {
-    assert.equal(hostname, 'example.com')
-    return ['203.0.113.10', '203.0.113.10', '198.51.100.20']
-  }
-  assert.deepEqual(await resolveMasscanTarget('example.com', resolveIpv4), {
-    display: 'example.com',
-    addresses: ['203.0.113.10', '198.51.100.20'],
-  })
-  assert.deepEqual(await resolveMasscanTarget('https://example.com/path', resolveIpv4), {
-    display: 'example.com',
-    addresses: ['203.0.113.10', '198.51.100.20'],
-  })
-  assert.deepEqual(await resolveMasscanTarget('192.168.1.0/24', async () => {
-    throw new Error('CIDR must not resolve')
-  }), {
-    display: '192.168.1.0/24',
-    addresses: ['192.168.1.0/24'],
-  })
-  await assert.rejects(resolveMasscanTarget('example.com', async () => []), /无法将域名解析为 IPv4/)
-})
-
-test('Masscan candidates honor environment and configured path priority', () => {
+test('Masscan candidates honor configured path priority', () => {
   const candidates = getMasscanCandidates({
     masscanPath: 'D:\\Tools\\masscan.exe',
     masscanDefaultPaths: ['masscan', '%ProgramFiles%\\Masscan\\masscan.exe', 'masscan'],
@@ -249,7 +240,6 @@ test('Masscan candidates honor environment and configured path priority', () => 
     ProgramFiles: 'C:\\Program Files',
   })
   assert.deepEqual(candidates, [
-    'C:\\Environment\\masscan.exe',
     'D:\\Tools\\masscan.exe',
     'masscan',
     'C:\\Program Files\\Masscan\\masscan.exe',
@@ -257,8 +247,59 @@ test('Masscan candidates honor environment and configured path priority', () => 
   assert.deepEqual(getMasscanCandidates({ masscanPath: '', masscanDefaultPaths: [] }, {}), [])
 })
 
+test('Masscan recognizes echo and version probe output', () => {
+  assert.equal(isMasscanEchoOutput('seed = 1\nrate = 100\nshard = 1/1\nports ='), true)
+  assert.equal(isMasscanEchoOutput('usage: unrelated tool'), false)
+  assert.equal(isMasscanVersionOutput('Masscan version 1.3.2'), true)
+  assert.equal(isMasscanVersionOutput('not masscan version 1.3.2'), false)
+})
+
+test('Masscan probe accepts echo output without running the fallback', async () => {
+  const calls: string[][] = []
+  const execute: MasscanProbeExecutor = async (_executable, args) => {
+    calls.push(args)
+    return { stdout: 'rate = 100\nshard = 1/1\nports = 80', stderr: '' }
+  }
+  assert.equal(await probeMasscanExecutable('masscan', execute), true)
+  assert.deepEqual(calls, [['--echo']])
+})
+
+test('Masscan probe accepts version output from a non-zero exit', async () => {
+  const calls: string[][] = []
+  const execute: MasscanProbeExecutor = async (_executable, args) => {
+    calls.push(args)
+    if (args[0] === '--echo') return { stdout: 'unexpected output', stderr: '' }
+    throw Object.assign(new Error('exit code 1'), { code: 1, stdout: 'Masscan version 1.3.9-integration', stderr: '' })
+  }
+  assert.equal(await probeMasscanExecutable('masscan', execute), true)
+  assert.deepEqual(calls, [['--echo'], ['--version']])
+})
+
+test('Masscan probe rejects unrelated output and fatal launch errors', async () => {
+  const unrelated: MasscanProbeExecutor = async () => ({ stdout: 'unrelated tool', stderr: '' })
+  assert.equal(await probeMasscanExecutable('masscan', unrelated), false)
+
+  for (const error of [
+    { code: 'ENOENT' },
+    { code: 'EACCES' },
+    { killed: true, signal: 'SIGTERM' },
+  ]) {
+    let calls = 0
+    const failed: MasscanProbeExecutor = async () => {
+      calls++
+      throw Object.assign(new Error('probe failed'), error)
+    }
+    assert.equal(await probeMasscanExecutable('masscan', failed), false)
+    assert.equal(calls, 1)
+  }
+})
+
 test('Masscan requires explicit risk acceptance before path lookup', async () => {
   await assert.rejects(new MasscanRunner(config).run('basic', '192.168.1.1'), /尚未确认风险责任/)
+  await assert.rejects(
+    new MasscanRunner({ ...config, acceptMasscanRisk: true, masscanDefaultPaths: [] }).run('basic', 'example.com'),
+    /有效的 IPv4 地址或 IPv4 CIDR/,
+  )
 })
 
 test('Masscan root remains registered while scan commands follow risk acceptance', () => {
@@ -282,11 +323,11 @@ test('Masscan commands parse per-run rate, wait, and reply limits without schema
   assert.deepEqual(parsed.args, ['192.168.1.1'])
   assert.deepEqual(parsed.options, { rate: 500000, wait: 3600, replyMaxChars: 1000000 })
 
-  const domain = ctx.$commander.get('raysec.masscan.full')!.parse(
-    'laoke.vincentzyu233.cn --rate 100 --wait 1',
+  const cidr = ctx.$commander.get('raysec.masscan.full')!.parse(
+    '192.168.1.0/24 --rate 100 --wait 1',
   )
-  assert.deepEqual(domain.args, ['laoke.vincentzyu233.cn'])
-  assert.deepEqual(domain.options, { rate: 100, wait: 1 })
+  assert.deepEqual(cidr.args, ['192.168.1.0/24'])
+  assert.deepEqual(cidr.options, { rate: 100, wait: 1 })
 })
 
 test('Masscan root output and Markdown results follow display settings', () => {

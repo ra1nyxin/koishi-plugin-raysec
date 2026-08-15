@@ -1,12 +1,23 @@
 import { execFile } from 'node:child_process'
-import { resolve4 } from 'node:dns/promises'
 import { stat } from 'node:fs/promises'
+import { isIPv4 } from 'node:net'
 import { basename, dirname, isAbsolute, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import type { Config } from './config'
-import { expandNmapPath } from './nmap'
+import type { Config } from '../config'
+import { expandExecutablePath } from './path'
 
 const execFileAsync = promisify(execFile)
+
+interface MasscanProbeResult {
+  stdout?: string | Buffer
+  stderr?: string | Buffer
+}
+
+export type MasscanProbeExecutor = (
+  executable: string,
+  args: string[],
+  options: { timeout: number, maxBuffer: number, windowsHide: boolean },
+) => Promise<MasscanProbeResult>
 
 export type MasscanMode = 'basic' | 'quick' | 'full' | 'banner' | 'discover'
 
@@ -17,11 +28,6 @@ export interface MasscanResult {
   output: string
 }
 
-export interface ResolvedMasscanTarget {
-  display: string
-  addresses: string[]
-}
-
 export interface MasscanRunOptions {
   rate?: number
   wait?: number
@@ -29,46 +35,13 @@ export interface MasscanRunOptions {
 
 const quickPorts = '21,22,23,25,53,80,110,135,139,143,443,445,3389,3306,5432,6379,8080,8443'
 
-function isIpv4(value: string) {
-  return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every((part) => Number(part) <= 255)
-}
-
-function isDomain(value: string) {
-  return /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)+$/i.test(value)
-}
-
 export function normalizeMasscanTarget(input: string) {
   const value = input.trim()
   if (!value || /^-/.test(value) || /[\0\r\n\s]/.test(value)) throw new Error('目标不能为空、不能以 - 开头，也不能包含空白或换行字符。')
-  try {
-    if (/^[a-z][a-z\d+.-]*:\/\//i.test(value)) {
-      const url = new URL(value)
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error()
-      if (!url.hostname) throw new Error()
-      return url.hostname
-    }
-  } catch {
-    throw new Error('URL 必须是有效的 HTTP 或 HTTPS 地址。')
-  }
-  if (isIpv4(value) || isDomain(value)) return value.toLowerCase()
-  const cidr = value.match(/^((?:\d{1,3}\.){3}\d{1,3})\/(\d{1,2})$/)
-  if (cidr && isIpv4(cidr[1]) && Number(cidr[2]) <= 32) return value
-  throw new Error('目标必须是有效的 IPv4 地址、IPv4 CIDR、域名或 HTTP/HTTPS URL。')
-}
-
-export async function resolveMasscanTarget(
-  input: string,
-  resolveIpv4: (hostname: string) => Promise<string[]> = resolve4,
-): Promise<ResolvedMasscanTarget> {
-  const target = normalizeMasscanTarget(input)
-  if (isIpv4(target) || target.includes('/')) return { display: target, addresses: [target] }
-  try {
-    const addresses = [...new Set((await resolveIpv4(target)).filter(isIpv4))]
-    if (addresses.length) return { display: target, addresses }
-  } catch {
-    // Use the same user-facing error for lookup failures and empty A records.
-  }
-  throw new Error(`无法将域名解析为 IPv4 地址：${target}`)
+  if (isIPv4(value)) return value
+  const cidr = value.match(/^(.+)\/(0|[1-9]\d?)$/)
+  if (cidr && isIPv4(cidr[1]) && Number(cidr[2]) <= 32) return value
+  throw new Error('目标必须是有效的 IPv4 地址或 IPv4 CIDR。')
 }
 
 export function getMasscanCandidates(
@@ -76,9 +49,9 @@ export function getMasscanCandidates(
   env: NodeJS.ProcessEnv = process.env,
 ) {
   const seen = new Set<string>()
-  return [env.MASSCAN_PATH, config.masscanPath, ...config.masscanDefaultPaths].flatMap((candidate) => {
+  return [config.masscanPath, ...config.masscanDefaultPaths].flatMap((candidate) => {
     if (!candidate) return []
-    const value = expandNmapPath(candidate, env)
+    const value = expandExecutablePath(candidate, env)
     if (!value) return []
     const key = process.platform === 'win32' ? value.toLowerCase() : value
     if (seen.has(key)) return []
@@ -110,6 +83,50 @@ export function truncateMasscanOutput(output: string, maxChars: number) {
   return `${output.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`
 }
 
+function getProbeOutput(value: MasscanProbeResult | Record<string, unknown>) {
+  return [value.stdout, value.stderr]
+    .filter((item): item is string | Buffer => typeof item === 'string' || Buffer.isBuffer(item))
+    .map(String)
+    .join('\n')
+    .trim()
+}
+
+export function isMasscanEchoOutput(output: string) {
+  return /^\s*rate\s*=\s*\S+/im.test(output) && /^\s*(?:shard|ports)\s*=/im.test(output)
+}
+
+export function isMasscanVersionOutput(output: string) {
+  return /^\s*Masscan version\s+\S+/im.test(output)
+}
+
+function isFatalProbeError(error: Record<string, unknown>) {
+  return error.killed === true
+    || Boolean(error.signal)
+    || ['ENOENT', 'EACCES', 'EPERM', 'ETIMEDOUT'].includes(String(error.code))
+}
+
+export async function probeMasscanExecutable(
+  executable: string,
+  execute: MasscanProbeExecutor = execFileAsync as MasscanProbeExecutor,
+) {
+  const options = { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true }
+  try {
+    const result = await execute(executable, ['--echo'], options)
+    if (isMasscanEchoOutput(getProbeOutput(result))) return true
+  } catch (error) {
+    if (isFatalProbeError(error as Record<string, unknown>)) return false
+  }
+
+  try {
+    const result = await execute(executable, ['--version'], options)
+    return isMasscanVersionOutput(getProbeOutput(result))
+  } catch (error) {
+    const value = error as Record<string, unknown>
+    if (isFatalProbeError(value)) return false
+    return isMasscanVersionOutput(getProbeOutput(value))
+  }
+}
+
 export class MasscanRunner {
   private resolvedPath?: string
 
@@ -117,25 +134,18 @@ export class MasscanRunner {
 
   async run(mode: MasscanMode, input: string, options: MasscanRunOptions = {}, onStart?: (target: string) => Promise<void> | void): Promise<MasscanResult> {
     if (!this.config.acceptMasscanRisk) throw new Error('Masscan 功能尚未确认风险责任。请由部署者在插件配置中勾选风险确认后再使用。')
-    const target = await resolveMasscanTarget(input)
+    const target = normalizeMasscanTarget(input)
+    const args = buildMasscanArgs(mode, target, options)
     const executable = await this.resolveExecutable()
+    const command = [executable, ...args].map((item) => JSON.stringify(item)).join(' ')
     try {
-      await onStart?.(target.display)
-      const commands: string[] = []
-      const outputs: string[] = []
-      for (const address of target.addresses) {
-        const args = buildMasscanArgs(mode, address, options)
-        commands.push([executable, ...args].map((item) => JSON.stringify(item)).join(' '))
-        const result = await execFileAsync(executable, args, {
-          timeout: this.config.masscanTimeout,
-          maxBuffer: 4 * 1024 * 1024,
-          windowsHide: true,
-        })
-        const output = (result.stdout || result.stderr || '').trim()
-        if (target.addresses.length > 1) outputs.push(`[*] IPv4：${address}\n${output || '[!] Masscan 未返回可显示的输出。'}`)
-        else outputs.push(output)
-      }
-      return { mode, target: target.display, command: commands.join('\n'), output: outputs.join('\n\n').trim() }
+      await onStart?.(target)
+      const result = await execFileAsync(executable, args, {
+        timeout: this.config.masscanTimeout,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+      })
+      return { mode, target, command, output: (result.stdout || result.stderr || '').trim() }
     } catch (error: any) {
       const detail = [error.stdout, error.stderr, error.message].filter(Boolean).join('\n').trim()
       if (error.code === 'ENOENT') throw new Error(`找不到 Masscan 可执行文件：${executable}`)
@@ -150,12 +160,9 @@ export class MasscanRunner {
     for (const candidate of getMasscanCandidates(this.config)) {
       const executable = await this.normalizeCandidate(candidate)
       tried.push(executable)
-      try {
-        await execFileAsync(executable, ['--version'], { timeout: 5000, maxBuffer: 64 * 1024, windowsHide: true })
+      if (await probeMasscanExecutable(executable)) {
         this.resolvedPath = executable
         return executable
-      } catch {
-        // Try the next configured candidate.
       }
     }
     const source = this.config.masscanPath.trim()

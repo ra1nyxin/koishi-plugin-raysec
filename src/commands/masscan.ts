@@ -1,7 +1,7 @@
 import { h, type Context } from 'koishi'
 import type { Config } from '../config'
 import { withQuote, type ReplyConfig } from '../message'
-import { MasscanRunner, truncateMasscanOutput, type MasscanMode, type MasscanResult } from '../masscan'
+import { MasscanRunner, truncateMasscanOutput, type MasscanMode, type MasscanResult } from '../cli/masscan'
 
 type MasscanCommandConfig = ReplyConfig
 type MasscanRootConfig = ReplyConfig & Pick<Config, 'acceptMasscanRisk'>

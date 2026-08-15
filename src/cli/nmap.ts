@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import type { Config } from './config'
+import type { Config } from '../config'
+import { expandExecutablePath } from './path'
 
 const execFileAsync = promisify(execFile)
 
@@ -40,30 +41,15 @@ export interface SshRunCredentials {
   password: string
 }
 
-function getEnvValue(env: NodeJS.ProcessEnv, name: string) {
-  const entry = Object.entries(env).find(([key]) => key.toUpperCase() === name.toUpperCase())
-  return entry?.[1]
-}
-
-export function expandNmapPath(input: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  let unresolved = false
-  const value = input.replace(/%([^%]+)%/g, (_, name: string) => {
-    const replacement = getEnvValue(env, name)
-    if (replacement === undefined) unresolved = true
-    return replacement || ''
-  }).trim()
-  return unresolved || !value ? undefined : value
-}
-
 export function getNmapCandidates(
   config: Pick<Config, 'nmapPath' | 'nmapDefaultPaths'>,
   env: NodeJS.ProcessEnv = process.env,
 ) {
-  const candidates = [env.NMAP_PATH, config.nmapPath, ...config.nmapDefaultPaths]
+  const candidates = [config.nmapPath, ...config.nmapDefaultPaths]
   const seen = new Set<string>()
   return candidates.flatMap((candidate) => {
     if (!candidate) return []
-    const value = expandNmapPath(candidate, env)
+    const value = expandExecutablePath(candidate, env)
     if (!value) return []
     const key = process.platform === 'win32' ? value.toLowerCase() : value
     if (seen.has(key)) return []
